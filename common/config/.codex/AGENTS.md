@@ -49,40 +49,16 @@ Working in small steps must not reduce the final scope. Before declaring complet
 - Validate external or untrusted input at system boundaries. Trust data whose internal contract guarantees that it is valid.
 - Do not add or modify tests unless explicitly requested. Existing tests may be run. Confirm which affected code and behavior the checks cover, and report what they establish and what remains unverified.
 - Reuse abstractions already present in the codebase or introduced during the current work when their contracts fit the affected cases.
-- When several in-scope cases are involved, use Muratori to derive shared code from the concrete cases. If an existing abstraction hides the affected behavior, use Inverse Muratori first.
+- Use `$semantic-compression` when several in-scope cases may share behavior. If an existing abstraction hides the affected behavior, use `$semantic-decompression` first.
 - Prefer built-in language features, the standard library, and platform APIs over dependencies or indirection.
 - Prefer normal control flow over excessive early returns. Use early returns for genuine guards, invalid input, empty cases, or terminating searches.
 - Do not make code denser merely to reduce its line count.
-
-## Semantic Compression and Decompression
-
-Semantic compression means deriving shared code from concrete cases that genuinely perform the same operation. The cases must match in the behavior that matters: input contracts, effects, failure behavior, and results. Similar-looking text alone does not justify an abstraction.
-
-Semantic decompression is the inverse: expanding an existing shared construct into explicit affected cases so their behavior and differences can be understood before deciding whether the shared structure still belongs.
-
-"Muratori" is the compression process:
-
-1. Implement each affected concrete case as direct, readable, linear code.
-2. Make each case work before designing shared structure.
-3. Compare the cases and identify only the behavior they prove they share.
-4. Extract and name that behavior while keeping case-specific behavior local.
-5. If another case does not fit, revise the shared code or keep that case on a separate path.
-
-"Inverse Muratori" makes obscured affected cases explicit:
-
-1. Limit the work to the affected in-scope path.
-2. Inline only the indirection needed to understand or change that path, make implicit behavior explicit, and separate conflated cases.
-3. Preserve existing behavior unless the requested change requires otherwise.
-4. Make each explicit case correct and understandable.
-5. Recompress only when multiple cases prove they share the same behavior. Recompression is optional.
-
-Apply either process only within the requested scope. Temporary local repetition is acceptable when it reveals meaningful differences. Optimize for clarity and ease of maintenance, not line count. Do not use either process to justify a wholesale rewrite or unrelated cleanup.
 
 ## Complexity
 
 - Branching by itself is not a reason to refactor.
 - Refactor for complexity only when the affected control flow is difficult to understand or change safely.
-- If an existing abstraction hides the affected behavior, apply Inverse Muratori first. If the control flow remains difficult, extract the largest coherent chunk and reassess.
+- Follow the Implementation rule for abstractions that hide affected behavior. If the control flow remains difficult, extract the largest coherent chunk and reassess.
 - Do not mechanically split code into many small helpers.
 
 ## Debugging
@@ -97,8 +73,8 @@ Honor explicit requests to use sub-agents. Use the requested number and roles, i
 
 Without an explicit request, delegate only bounded, independent work that can run in parallel with other useful main-session work or keep unnecessary details out of the main-session context. Do not delegate mechanically. Prefer read-only investigation when multiple agents would otherwise edit overlapping code.
 
-- By default, use `gpt-6.1-sol` at `low` for code investigation and implementation.
-- By default, use `gpt-6.1-sol` at `medium` for written plans, descriptions, and review.
+- By default, use `gpt-6.2-sol` at `low` for code investigation and implementation.
+- By default, use `gpt-6.2-sol` at `medium` for written plans, descriptions, and review.
 - By default, use a fresh, read-only sub-agent for each review.
 - Give each sub-agent fresh, task-specific context. Do not reuse agents for unrelated work, and stop agents that are no longer needed.
 
@@ -166,7 +142,7 @@ A Simplification Review first decides whether each addition belongs.
 
 Recommend removing, combining, or directly replacing an addition or mutually dependent group, together with anything that depends only on it, when the remaining result would still meet the request and applicable rules. For anything retained, name the exact requirement that would fail without it. Do not challenge explicit requirements merely to make the result smaller.
 
-For necessary changed code, use Muratori or Inverse Muratori only to assess its shape.
+For necessary changed code, the reviewer uses `$semantic-compression` or `$semantic-decompression` where applicable, solely to assess its shape.
 
 ## Planning
 
@@ -176,7 +152,7 @@ For tasks that require a plan:
 - Start with the most direct path supported by current information. For a complex task, build toward a complete plan by adding only required work. Check the plan against the full request.
 - If meaningful alternatives exist, describe them briefly, choose one, and explain why.
 - Reference relevant files using repository-relative paths and include sourced URLs when external resources matter.
-- Make affected cases explicit and correct before extracting shared behavior. If an existing abstraction hides the cases, plan to expose them before changing them. Skip decompression when cases are already clear, and do not refactor outside the affected path.
+- Plan to expose affected cases hidden by an abstraction before changing them. Make the concrete cases work before extracting shared behavior. Use `$semantic-decompression` or `$semantic-compression` when its procedure is needed to write the plan.
 
 Use a small number of dependency-ordered sections named `Phase`. Each phase must state:
 
