@@ -285,7 +285,8 @@
 (use-package tab-bar
   :config
   (setq tab-bar-select-tab-modifiers '(super)
-        tab-bar-tab-hints t))
+        tab-bar-tab-hints t
+        tab-bar-new-tab-choice "*scratch*"))
 
 (defvar my/default-font-size 13)
 (defvar my/default-variable-font-size 13)
@@ -645,7 +646,8 @@
 (add-hook 'eglot-managed-mode-hook
           (lambda ()
             (add-hook 'completion-at-point-functions
-                      #'my/file-completion-at-point -90 t)))
+                      #'my/file-completion-at-point -90 t)
+            (completion-preview-mode (if (eglot-managed-p) 1 -1))))
 
 (global-completion-preview-mode -1)
 (define-key evil-insert-state-map (kbd "C-SPC") #'completion-help-at-point)
@@ -733,6 +735,12 @@
              eglot-inlay-hints-mode
              eglot-rename
              eglot-show-call-hierarchy)
+  :hook ((c-mode c-ts-mode c++-mode c++-ts-mode
+          rust-mode rust-ts-mode lua-mode lua-ts-mode
+          python-mode python-ts-mode js-mode js-ts-mode
+          typescript-mode typescript-ts-mode tsx-ts-mode
+          zig-mode nim-mode odin-mode)
+         . eglot-ensure)
   :config
   ;; Install clangd, rust-analyzer, lua-language-server, ty,
   ;; typescript-language-server, zls, nimlangserver, and ols outside Emacs.
@@ -1709,6 +1717,8 @@ When UP is non-nil, swap with the preceding paragraph."
   (setopt ghostel-initial-input-mode 'char
           ghostel-readonly-fast-exit nil)
   :config
+  (keymap-set ghostel-mode-map "s-r" #'ghostel-force-redraw)
+  (keymap-set ghostel-char-mode-map "s-r" #'ghostel-force-redraw)
   (add-hook 'ghostel-exit-functions #'my/ghostel-close-pane-on-exit))
 
 (defun my/ghostel-close-pane-on-exit (buffer _event)

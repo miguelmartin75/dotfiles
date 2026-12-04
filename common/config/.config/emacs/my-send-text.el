@@ -356,9 +356,11 @@ a target descriptor and returns non-nil when its backing terminal is live."
   "Replay active text to this tab's last target, or choose one when absent."
   (interactive)
   (my/send-text-send-to-last-target
-   (if (use-region-p)
-       (buffer-substring-no-properties (region-beginning) (region-end))
-     (buffer-substring-no-properties (point-min) (point-max)))))
+   (string-remove-suffix
+    "\n"
+    (if (use-region-p)
+        (buffer-substring-no-properties (region-beginning) (region-end))
+      (buffer-substring-no-properties (point-min) (point-max))))))
 
 (defun my/markdown-fenced-code-body ()
   "Return the complete fenced Markdown code body at point.

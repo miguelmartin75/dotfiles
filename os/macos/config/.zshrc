@@ -125,6 +125,12 @@ fi
 
 [[ -f ~/.zshrc-work ]] && source ~/.zshrc-work
 
+if [[ -n ${INSIDE_EMACS:-} ]]; then
+    export "EDITOR=emacsclient"
+else
+    export "EDITOR=nvim"
+fi
+
 autoload -U edit-command-line
 zle -N edit-command-line
 bindkey '^X^e' edit-command-line
