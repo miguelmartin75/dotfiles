@@ -595,8 +595,18 @@
       (with-selected-window completion-window
         (embark-collect)))))
 
+(defun my/completion-next-or-accept ()
+  "Accept the sole candidate, or move to the next candidate."
+  (interactive)
+  (let ((single-candidate
+         (with-minibuffer-completions-window
+           (= (length (cdr (my/completion-list-candidates))) 1))))
+    (minibuffer-next-completion)
+    (when single-candidate
+      (minibuffer-choose-completion))))
+
 (keymap-set completion-in-region-mode-map "TAB"
-            #'minibuffer-next-completion)
+            #'my/completion-next-or-accept)
 (keymap-set completion-in-region-mode-map "S-TAB"
             #'minibuffer-previous-completion)
 (keymap-set completion-in-region-mode-map "<backtab>"
@@ -1743,10 +1753,12 @@ When UP is non-nil, swap with the preceding paragraph."
   (evil-normal-state))
 
 (defun my/ghostel-enter-terminal-input ()
-  "Send terminal input directly through Ghostel char mode."
+  "Return to the live terminal cursor and resume input."
   (interactive)
   (ghostel-char-mode)
-  (evil-insert-state))
+  (evil-insert-state)
+  (ghostel-force-redraw)
+  (ghostel--anchor-window nil t))
 
 (use-package evil-ghostel
   :after (ghostel evil)

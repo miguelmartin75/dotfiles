@@ -586,16 +586,27 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
       (setq prompt (concat prompt "\n## Overall request\n\n" request "\n")))
     (dolist (item (reverse my/annotations))
       (let ((patch (plist-get item :patch))
-            (text (plist-get item :text)))
+            (text (plist-get item :text))
+            (language (string-remove-suffix
+                       "-ts"
+                       (string-remove-suffix
+                        "-mode" (symbol-name (plist-get item :mode))))))
+        (setq language
+              (pcase language
+                ("c++" "cpp")
+                ("js" "javascript")
+                ("emacs-lisp" "elisp")
+                ((or "text" "fundamental") "")
+                (_ language)))
         (setq prompt
               (concat prompt
                       "\n## " (plist-get item :source)
                       ":" (number-to-string (plist-get item :start-line))
                       "-" (number-to-string (plist-get item :end-line))
-                      " (" (symbol-name (plist-get item :mode)) ")\n\n"
+                      "\n\n"
                       (plist-get item :annotation) "\n\n"))
         (dolist (section (append (and patch (list (list patch "diff")))
-                                 (list (list text ""))))
+                                 (list (list text language))))
           (let ((content (car section))
                 (language (cadr section))
                 (fence "```")
