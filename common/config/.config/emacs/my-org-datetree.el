@@ -10,17 +10,17 @@
 (require 'org)
 (require 'org-datetree)
 
-(defun my/org-copy-to-datetree (&optional file)
+(defun my/org-copy-to-datetree (&optional file cut)
   "Copy a subtree to the datetree selected by its timestamp.
 
 The current time is used if the entry has no timestamp. If FILE
-is nil, copy in the current file."
+is nil, copy in the current file. If CUT is non-nil, move the subtree."
   (interactive "f")
   (let* ((datetree-date (or (org-entry-get nil "TIMESTAMP" t)
                             (org-read-date t nil "now")))
          (date (org-date-to-gregorian datetree-date)))
     (save-excursion
-      (org-copy-subtree)
+      (org-copy-subtree nil cut)
       (when file
         (find-file file))
       (org-datetree-find-date-create date)
@@ -38,21 +38,7 @@ is nil, copy in the current file."
 The current time is used if the entry has no timestamp. If FILE
 is nil, refile in the current file."
   (interactive "f")
-  (let* ((datetree-date (or (org-entry-get nil "TIMESTAMP" t)
-                            (org-read-date t nil "now")))
-         (date (org-date-to-gregorian datetree-date)))
-    (save-excursion
-      (org-cut-subtree)
-      (when file
-        (find-file file))
-      (org-datetree-find-date-create date)
-      (org-narrow-to-subtree)
-      (outline-show-subtree)
-      (org-end-of-subtree t)
-      (newline)
-      (goto-char (point-max))
-      (org-paste-subtree 4)
-      (widen))))
+  (my/org-copy-to-datetree file t))
 
 (provide 'my-org-datetree)
 

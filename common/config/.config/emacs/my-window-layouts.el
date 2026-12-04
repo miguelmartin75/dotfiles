@@ -76,6 +76,9 @@ The launcher is explicitly registered with
 workspace root and the current workflow task plist, and returns a live buffer.
 This core module neither requires nor probes an optional Codex package.")
 
+(defvar my/layout-task-context nil
+  "Resolved (ROOT . TASK) for the current layout application, or nil.")
+
 (defvar my/layout-provider-terminal-target nil
   "Dynamically collected terminal target for one provider resolution.")
 
@@ -188,56 +191,31 @@ retain the configuration-scoped name."
 
 (defun my/layout-workflow-task-for-root (root)
   "Return the current task only when it is bound to exact ROOT."
-  (let ((root (my/workspace-canonical-directory root))
-        task)
-    (condition-case nil
-        (setq task (my/workflow-current-task))
-      (user-error nil))
-    (when (and task
-               (stringp (plist-get task :id))
-               (not (string-empty-p (plist-get task :id)))
-               (equal (plist-get task :root) root))
-      task)))
+  (let ((root (my/workspace-canonical-directory root)))
+    (if (equal (car my/layout-task-context) root)
+        (cdr my/layout-task-context)
+      (let ((task (condition-case nil
+                      (my/workflow-current-task)
+                    (user-error nil))))
+        (when (and task
+                   (stringp (plist-get task :id))
+                   (not (string-empty-p (plist-get task :id)))
+                   (equal (plist-get task :root) root))
+          task)))))
 
 (defun my/layout-task-id-for-root (root)
   "Return ROOT's verified current work-task identity, or nil."
   (plist-get (my/layout-workflow-task-for-root root) :id))
 
-(defun my/layout-agent-command (entry root)
-  "Return ENTRY's safely quoted Codex command for a newly created ROOT session."
+(defun my/layout-agent-command (entry)
+  "Return ENTRY's safely quoted Codex command for a newly created session."
   (let* ((command (plist-get entry :command))
-         (argv (cond
-                ((stringp command) (list command))
-                ((and (listp command) command) command)
-                (t nil)))
-         (task (my/layout-workflow-task-for-root root))
-         (remote-root-p (and (file-remote-p root)
-                             (equal root (file-name-as-directory root))))
-         (workspace-root (my/layout-zmx-cwd root))
-         (relay-socket (when (and remote-root-p
-                                  (fboundp 'my/agent-events-relay-socket-for-root))
-                         (my/agent-events-relay-socket-for-root root)))
-         (environment
-          (append
-           (when task
-             (list (concat "EMACS_WORK_TASK_ID=" (plist-get task :id))
-                   (concat "EMACS_WORKSPACE_ROOT="
-                           (if remote-root-p
-                               (if (equal workspace-root "/")
-                                   "/"
-                                 (directory-file-name workspace-root))
-                             workspace-root))))
-           (when (and (stringp relay-socket)
-                      (not (string-empty-p relay-socket)))
-             (list (concat "EMACS_AGENT_EVENT_SOCKET=" relay-socket))))))
-    (unless argv
+         (argv (if (stringp command) (list command) command)))
+    (unless (and (listp argv) argv)
       (user-error "Configured terminal-agent session needs an explicit command"))
     (unless (seq-every-p #'stringp argv)
       (user-error "Terminal-agent command must be an argv list of strings"))
-    (mapconcat
-     #'shell-quote-argument
-     (append (when environment (cons "env" environment)) argv)
-     " ")))
+    (mapconcat #'shell-quote-argument argv " ")))
 
 (defun my/layout-cached-companion (layout)
   "Return LAYOUT's live cached companion buffer, or nil."
@@ -255,8 +233,8 @@ retain the configuration-scoped name."
     (let* ((directory default-directory)
            (project (project-current nil directory)))
       (if project
-          (equal (my/workspace-normalize-root (project-root project)) root)
-        (string-prefix-p root (file-name-as-directory (expand-file-name directory)))))))
+          (equal (my/workspace-canonical-directory (project-root project)) root)
+        (string-prefix-p root (my/workspace-canonical-directory directory))))))
 
 (defun my/layout-edit-buffer (root)
   "Resolve the primary edit buffer for ROOT without changing visible windows."
@@ -323,15 +301,14 @@ retain the configuration-scoped name."
          (cached (and (not force) (my/layout-cached-companion 'terminal)))
          (cached-target (my/tab-current-property 'my/layout-terminal-target))
          (provider (my/layout-terminal-provider entry))
+         (provider (if (eq provider 'auto) 'new-zmx provider))
          (cached-zmx-target
           (and (not force)
                (memq provider '(existing-zmx new-zmx))
                (my/layout-zmx-target-p cached-target)
                (my/layout-target-matches-root-p cached-target root)
                cached-target))
-         target result)
-    (when (eq provider 'auto)
-      (setq provider 'new-zmx))
+         result)
     (cond
      ((and cached
            (or (and (memq provider '(project-ghostel folder-ghostel))
@@ -341,9 +318,7 @@ retain the configuration-scoped name."
                     (my/ghostel-target-live-p cached-target))
                cached-zmx-target))
         (setq result cached
-              target cached-target
-              my/layout-provider-terminal-target
-              target))
+              my/layout-provider-terminal-target cached-target))
      (cached-zmx-target
       (let ((default-directory root))
         (setq result
@@ -351,22 +326,16 @@ retain the configuration-scoped name."
               my/layout-provider-terminal-target cached-zmx-target)))
      (t
       (pcase provider
-        ('project-ghostel
-         (unless (my/layout-project-p root)
-           (user-error "%s is an ordinary folder, not a project" root))
-         (let ((default-directory root))
-           (setq result (ghostel-project)))
-         (setq target (my/layout-ghostel-target result))
-         (unless target
-           (user-error "Project Ghostel terminal cannot accept input"))
-         (setq my/layout-provider-terminal-target target))
-        ('folder-ghostel
-         (let ((default-directory root))
-           (setq result (ghostel-create nil nil)))
-         (setq target (my/layout-ghostel-target result))
-         (unless target
-           (user-error "Folder Ghostel terminal cannot accept input"))
-         (setq my/layout-provider-terminal-target target))
+        ((or 'project-ghostel 'folder-ghostel)
+         (let* ((project-p (eq provider 'project-ghostel))
+                (default-directory root))
+           (when (and project-p (not (my/layout-project-p root)))
+             (user-error "%s is an ordinary folder, not a project" root))
+           (setq result (if project-p (ghostel-project) (ghostel-create nil nil))
+                 my/layout-provider-terminal-target (my/layout-ghostel-target result))
+           (unless my/layout-provider-terminal-target
+             (user-error "%s Ghostel terminal cannot accept input"
+                         (if project-p "Project" "Folder")))))
         ('existing-zmx
          (let* ((default-directory root)
                 (entry (my/read-zmx-session-entry "Existing zmx session: " t))
@@ -390,6 +359,8 @@ retain the configuration-scoped name."
         (_
          (user-error "Unknown terminal provider %s" provider)))))
     (when (memq provider '(existing-zmx new-zmx))
+      (when (or (bufferp result) (stringp result))
+        (setq result (get-buffer result)))
       (unless (my/layout-zmx-target-p my/layout-provider-terminal-target)
         (user-error "Terminal zmx target needs a nonempty name")))
     (unless (buffer-live-p result)
@@ -468,12 +439,10 @@ retain the configuration-scoped name."
       (let ((default-directory root))
         (setq result
               (if new-p
-                  (term-sessions-open target (my/layout-agent-command entry root))
+                  (term-sessions-open target (my/layout-agent-command entry))
                 (term-sessions-open-with-frontend target nil 'ghostel nil)))
-        ;; The Ghostel frontend selects its terminal buffer but returns its
-        ;; renamed buffer name rather than the buffer itself.
-        (unless (buffer-live-p result)
-          (setq result (current-buffer)))))
+        (when (or (bufferp result) (stringp result))
+          (setq result (get-buffer result)))))
     (unless (buffer-live-p result)
       (user-error "Terminal-agent provider did not return a live buffer"))
     (setq my/layout-provider-agent-target target
@@ -501,28 +470,25 @@ retain the configuration-scoped name."
 (defun my/layout-agent-buffer (entry force)
   "Resolve ENTRY's capability-selected coding-agent companion.
 
-TRAMP returns to the terminal-agent path before evaluating any optional local
-  native capability."
-  (let ((root (my/layout-root))
-        result)
-    (if (file-remote-p root)
-        (setq result (my/layout-terminal-agent-buffer entry force))
-      (let ((task (my/layout-workflow-task-for-root root)))
-        (cond
-         ((not my/layout-codex-native-launcher)
-          (message "Native Codex launcher is not registered; using terminal-agent")
-          (setq result (my/layout-terminal-agent-buffer entry force)))
-         ((not (executable-find "codex"))
-          (message "Local codex executable is unavailable; using terminal-agent")
-          (setq result (my/layout-terminal-agent-buffer entry force)))
-         (t
-          (condition-case error-data
-              (setq result (my/layout-native-agent-buffer root task force))
-            (error
-             (message "Native Codex startup failed: %s; using terminal-agent"
-                      (error-message-string error-data))
-             (setq result (my/layout-terminal-agent-buffer entry force))))))))
-    result))
+TRAMP uses the terminal agent without evaluating local Codex capability."
+  (let ((root (my/layout-root)))
+    (or (unless (file-remote-p root)
+          (let ((task (my/layout-workflow-task-for-root root)))
+            (cond
+             ((not my/layout-codex-native-launcher)
+              (message "Native Codex launcher is not registered; using terminal-agent")
+              nil)
+             ((not (executable-find "codex"))
+              (message "Local codex executable is unavailable; using terminal-agent")
+              nil)
+             (t
+              (condition-case error-data
+                  (my/layout-native-agent-buffer root task force)
+                (error
+                 (message "Native Codex startup failed: %s; using terminal-agent"
+                          (error-message-string error-data))
+                 nil))))))
+        (my/layout-terminal-agent-buffer entry force))))
 
 (defun my/layout-gptel-buffer (entry force)
   "Resolve ENTRY's root-bound Gptel conversation without consuming a region."
@@ -654,16 +620,15 @@ TRAMP returns to the terminal-agent path before evaluating any optional local
          (my/layout-provider-agent-target nil)
          (my/layout-provider-agent-backend nil)
          edit companion)
-    (condition-case error-data
-        (progn
-          (setq edit (my/layout-edit-buffer root)
-                companion (my/layout-resolve-companion layout entry force root))
-          (my/layout-render edit companion)
-          (my/layout-commit layout root initial-root-p edit companion))
-      (t
-       (set-window-configuration windows)
-       (tab-bar-tabs-set tabs)
-       (signal (car error-data) (cdr error-data))))))
+    (my/with-workspace-rollback tabs windows
+      (setq edit (my/layout-edit-buffer root))
+      (let ((my/layout-task-context
+             (when (memq layout '(agent gptel))
+               (cons (my/workspace-canonical-directory root)
+                     (my/layout-workflow-task-for-root root)))))
+        (setq companion (my/layout-resolve-companion layout entry force root))
+        (my/layout-render edit companion)
+        (my/layout-commit layout root initial-root-p edit companion)))))
 
 (defun my/layout-select (&optional force)
   "Prompt for a catalog layout and apply it, optionally forcing reselection."
@@ -719,26 +684,21 @@ reconstructable persistence record used by `my/workspace-state-restore'."
         (unless (and task (equal (plist-get task :root) root))
           (user-error "Workspace task %s is missing or belongs to another root"
                       task-id))))
-    (condition-case error-data
-        (progn
-          (setq prepared (if edit-file
-                             (find-file-noselect edit-file)
-                           (dired-noselect root)))
-          (my/workspace-select-or-create-tab root id name)
-          (when state
-            (my/tab-set-current-property 'my/work-task-id task-id)
-            (my/tab-set-current-property 'my/layout-terminal-target
-                                         (plist-get state :terminal-target))
-            (my/tab-set-current-property 'my/layout-agent-target
-                                         (plist-get state :agent-target))
-            (my/tab-set-current-property 'my/layout-agent-task-id task-id))
-          (my/tab-set-current-property 'my/layout-edit-buffer prepared)
-          (my/layout-render prepared nil)
-          (my/layout-apply layout))
-      (t
-       (set-window-configuration windows)
-       (tab-bar-tabs-set tabs)
-       (signal (car error-data) (cdr error-data))))))
+    (my/with-workspace-rollback tabs windows
+      (setq prepared (if edit-file
+                         (find-file-noselect edit-file)
+                       (dired-noselect root)))
+      (my/workspace-select-or-create-tab root id name)
+      (when state
+        (my/tab-set-current-property 'my/work-task-id task-id)
+        (my/tab-set-current-property 'my/layout-terminal-target
+                                     (plist-get state :terminal-target))
+        (my/tab-set-current-property 'my/layout-agent-target
+                                     (plist-get state :agent-target))
+        (my/tab-set-current-property 'my/layout-agent-task-id task-id))
+      (my/tab-set-current-property 'my/layout-edit-buffer prepared)
+      (my/layout-render prepared nil)
+      (my/layout-apply layout))))
 
 (defun my/workspace-select (&optional directory rebind)
   "Select DIRECTORY's workspace tab, or REBIND the current tab when requested.
@@ -762,49 +722,44 @@ Dired before it changes root or clears layout-only runtime state."
          (windows (current-window-configuration))
          (existing-index (my/workspace-tab-index root))
          prepared)
-    (condition-case error-data
-        (progn
-          (cond
-           ((and (not rebind) existing-index)
-            (tab-bar-select-tab existing-index)
-            (unless (my/tab-current-property 'my/workspace-id)
-              (my/tab-set-current-property 'my/workspace-id
-                                           (my/workspace-default-id root))))
-           (rebind
-            (let ((current-index
-                   (cl-loop for tab in (tab-bar-tabs)
-                            for index from 1
-                            when (eq (car tab) 'current-tab)
-                            return index)))
-              (when (and existing-index
-                         (not (= existing-index current-index)))
-                (user-error "Workspace %s is already owned by another tab" root)))
-           (setq prepared (dired-noselect root))
-            (my/tab-set-current-property 'my/workspace-id
-                                         (my/workspace-default-id root))
-            (my/tab-set-current-property 'my/workspace-root root)
-            (my/tab-set-current-property 'my/layout-current 'focus)
-            (my/tab-set-current-property 'my/layout-edit-buffer prepared)
-            (my/tab-set-current-property 'my/work-task-id nil)
-            (my/tab-set-current-property 'my/layout-companion-buffers nil)
-            (my/tab-set-current-property 'my/layout-terminal-target nil)
-            (my/tab-set-current-property 'my/layout-agent-target nil)
-            (my/tab-set-current-property 'my/layout-agent-backend nil)
-            (my/tab-set-current-property 'my/layout-agent-task-id nil)
-            (my/tab-set-current-property 'my/layout-gptel-task-id nil)
-            (my/tab-set-current-property 'my/send-text-last-target nil)
-            (tab-bar-rename-tab
-             (file-name-nondirectory (directory-file-name root)))
-            (my/layout-render prepared nil))
-           (t
-            (setq prepared (dired-noselect root))
-            (my/workspace-select-or-create-tab root)
-            (my/tab-set-current-property 'my/layout-edit-buffer prepared)
-            (my/layout-render prepared nil))))
-      (t
-       (set-window-configuration windows)
-       (tab-bar-tabs-set tabs)
-       (signal (car error-data) (cdr error-data))))))
+    (my/with-workspace-rollback tabs windows
+      (cond
+       ((and (not rebind) existing-index)
+        (tab-bar-select-tab existing-index)
+        (unless (my/tab-current-property 'my/workspace-id)
+          (my/tab-set-current-property 'my/workspace-id
+                                       (my/workspace-default-id root))))
+       (rebind
+        (let ((current-index
+               (cl-loop for tab in (tab-bar-tabs)
+                        for index from 1
+                        when (eq (car tab) 'current-tab)
+                        return index)))
+          (when (and existing-index
+                     (not (= existing-index current-index)))
+            (user-error "Workspace %s is already owned by another tab" root)))
+        (setq prepared (dired-noselect root))
+        (my/tab-set-current-property 'my/workspace-id
+                                     (my/workspace-default-id root))
+        (my/tab-set-current-property 'my/workspace-root root)
+        (my/tab-set-current-property 'my/layout-current 'focus)
+        (my/tab-set-current-property 'my/layout-edit-buffer prepared)
+        (my/tab-set-current-property 'my/work-task-id nil)
+        (my/tab-set-current-property 'my/layout-companion-buffers nil)
+        (my/tab-set-current-property 'my/layout-terminal-target nil)
+        (my/tab-set-current-property 'my/layout-agent-target nil)
+        (my/tab-set-current-property 'my/layout-agent-backend nil)
+        (my/tab-set-current-property 'my/layout-agent-task-id nil)
+        (my/tab-set-current-property 'my/layout-gptel-task-id nil)
+        (my/tab-set-current-property 'my/send-text-last-target nil)
+        (tab-bar-rename-tab
+         (file-name-nondirectory (directory-file-name root)))
+        (my/layout-render prepared nil))
+       (t
+        (setq prepared (dired-noselect root))
+        (my/workspace-select-or-create-tab root)
+        (my/tab-set-current-property 'my/layout-edit-buffer prepared)
+        (my/layout-render prepared nil))))))
 
 (defun my/work-codex (&optional force)
   "Open the capability-selected coding-agent layout for the current workspace."

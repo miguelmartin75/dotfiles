@@ -18,7 +18,6 @@
                   "my-completion-stack" (function &rest arguments))
 
 (defvar consult-async-split-style)
-(defvar consult-async-split-styles-alist)
 (defvar consult-fd-args)
 (defvar consult-find-args)
 (defvar my/completion-stack)
@@ -65,23 +64,16 @@
 (defvar-local my/file-picker-root nil
   "Unabbreviated root of the current file picker minibuffer.")
 
-(defvar-local my/file-picker-query-syntax nil
-  "Query syntax of the current recursive picker minibuffer.")
+(defvar-keymap my/file-picker-minibuffer-map
+  :doc "Keymap added locally to native file picker minibuffers."
+  "C-c C-r" #'my/file-picker-toggle)
 
-(defvar my/file-picker-minibuffer-map
-  (let ((map (make-sparse-keymap)))
-    (keymap-set map "C-c C-r" #'my/file-picker-toggle)
-    map)
-  "Keymap added locally to native file picker minibuffers.")
-
-(defvar my/file-picker-ivy-fzf-map
-  (let ((map (make-sparse-keymap)))
-    (keymap-set map "C-c C-r" #'my/file-picker-toggle)
-    (keymap-set map "C-c p" #'my/file-picker-fzf-project)
-    (keymap-set map "C-q" #'my/file-picker-fzf-export)
-    (keymap-set map "C-c C-o" #'my/file-picker-fzf-export)
-    map)
-  "Keymap composed with Ivy for the repository-owned fzf reader.")
+(defvar-keymap my/file-picker-ivy-fzf-map
+  :doc "Keymap composed with Ivy for the repository-owned fzf reader."
+  "C-c C-r" #'my/file-picker-toggle
+  "C-c p" #'my/file-picker-fzf-project
+  "C-q" #'my/file-picker-fzf-export
+  "C-c C-o" #'my/file-picker-fzf-export)
 
 (defun my/file-picker-record-jump-after-visit (source-marker visited-buffer)
   "Record SOURCE-MARKER after VISITED-BUFFER successfully changes buffers."
@@ -89,11 +81,10 @@
              (not (eq (marker-buffer source-marker) visited-buffer)))
     (evil-set-jump source-marker)))
 
-(defun my/file-picker-setup (kind root query-syntax)
-  "Configure the current minibuffer for KIND below ROOT using QUERY-SYNTAX."
+(defun my/file-picker-setup (kind root)
+  "Configure the current minibuffer for KIND below ROOT."
   (setq-local my/file-picker-kind kind
-              my/file-picker-root root
-              my/file-picker-query-syntax query-syntax)
+              my/file-picker-root root)
   (use-local-map
    (make-composed-keymap my/file-picker-minibuffer-map (current-local-map))))
 
@@ -119,8 +110,8 @@
                 input))
     (abort-recursive-edit)))
 
-(defun my/file-picker-prompt-result (kind root query-syntax function)
-  "Run one KIND prompt below ROOT with QUERY-SYNTAX by calling FUNCTION."
+(defun my/file-picker-prompt-result (kind root function)
+  "Run one KIND prompt below ROOT by calling FUNCTION."
   (let ((my/file-picker-result nil)
         result)
     (condition-case nil
@@ -128,7 +119,7 @@
               (list 'selected
                     (minibuffer-with-setup-hook
                         (lambda ()
-                          (my/file-picker-setup kind root query-syntax))
+                          (my/file-picker-setup kind root))
                       (funcall function))))
       (quit
        (setq result (or my/file-picker-result '(cancel)))))
@@ -136,37 +127,9 @@
 
 (defun my/file-picker-literal-query (query)
   "Return QUERY as literal filename text, or nil when it has Consult syntax."
-  (let* ((active-style (and (boundp 'consult-async-split-style)
-                            consult-async-split-style))
-         (style (and (boundp 'consult-async-split-styles-alist)
-                     (alist-get active-style
-                                consult-async-split-styles-alist)))
-         (initial (plist-get style :initial))
-         (removed-initial (and initial
-                               (< 0 (length query))
-                               (= initial (aref query 0))))
-         (query (if removed-initial (substring query 1) query))
-         (index 0)
-         (literal "")
-         invalid)
-    (when (or (string-match-p " +--\\( +\\|\\'\\)" query)
-              (and removed-initial
-                   (string-match-p
-                    (regexp-quote (char-to-string initial)) query))
-              (and (eq active-style 'perl)
-                   (not removed-initial)
-                   (string-match-p "^[[:punct:]]" query))
-              (and (memq active-style '(comma semicolon))
-                   (let ((separator (plist-get style :separator)))
-                     (and separator
-                          (string-match-p
-                           (format "^[^%s]+%s"
-                                   (regexp-quote
-                                    (char-to-string separator))
-                                   (regexp-quote
-                                    (char-to-string separator)))
-                           query)))))
-      (setq invalid t))
+  (let ((index 0)
+        (literal "")
+        (invalid (string-match-p " +--\\( +\\|\\'\\)" query)))
     (while (and (not invalid) (< index (length query)))
       (let ((character (aref query index)))
         (if (= character ?\\)
@@ -193,7 +156,7 @@
                           (file-name-nondirectory initial)
                         initial)))
     (my/file-picker-prompt-result
-     'hierarchical root 'literal
+     'hierarchical root
      (lambda ()
        (read-file-name "Find file: " read-root nil nil read-initial)))))
 
@@ -209,7 +172,7 @@
     (unless candidates
       (user-error "Project has no files"))
     (my/file-picker-prompt-result
-     'project root 'literal
+     'project root
      (lambda ()
        (let* ((display
                (completing-read
@@ -249,35 +212,27 @@
   "Run one Consult recursive prompt below ROOT using INITIAL and saved ARGS.
 
 When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
-  (let ((default-directory root)
-        (consult-async-split-style nil)
-        (consult-fd-args (my/file-picker-fd-arguments args)))
-    (if (and remote (not (executable-find "fd" t)))
-        (progn
-          (unless (string-equal
-                   (or (transient-arg-value "--case=" args) "insensitive")
-                   "insensitive")
-            (user-error
-             "Portable remote find supports only case-insensitive matching"))
-          (let ((consult-find-args
-                 (if (member "--follow" args)
-                     (append '("find" "-L")
-                             (cdr my/file-picker-remote-find-args))
-                   my/file-picker-remote-find-args)))
-            (my/file-picker-prompt-result
-             'recursive root 'consult
-             (lambda ()
-               (let ((selected (consult-find root initial)))
-                 (if (bufferp selected)
-                     (buffer-file-name selected)
-                   selected))))))
-      (my/file-picker-prompt-result
-       'recursive root 'consult
-       (lambda ()
-         (let ((selected (consult-fd root initial)))
-           (if (bufferp selected)
-               (buffer-file-name selected)
-             selected)))))))
+  (let* ((default-directory root)
+         (consult-async-split-style nil)
+         (consult-fd-args (my/file-picker-fd-arguments args))
+         (portable-find (and remote (not (executable-find "fd" t)))))
+    (when (and portable-find
+               (not (string-equal
+                     (or (transient-arg-value "--case=" args) "insensitive")
+                     "insensitive")))
+      (user-error
+       "Portable remote find supports only case-insensitive matching"))
+    (my/file-picker-prompt-result
+     'recursive root
+     (lambda ()
+       (if portable-find
+           (let ((consult-find-args
+                  (if (member "--follow" args)
+                      (append '("find" "-L")
+                              (cdr my/file-picker-remote-find-args))
+                    my/file-picker-remote-find-args)))
+             (consult-find root initial))
+         (consult-fd root initial))))))
 
 (defun my/file-picker-current-fzf-generation-p (session generation)
   "Return non-nil when SESSION still owns GENERATION."
@@ -503,19 +458,17 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
 (defun my/file-picker-fzf-project ()
   "Restrict the active fzf session to the current project root."
   (interactive)
-  (let ((project (project-current t)))
-    (unless project
-      (user-error "Current directory is not in a project"))
-    (let* ((session my/file-picker-active-ivy-fzf-session)
-           (root (file-name-as-directory (project-root project)))
-           (args (transient-args 'my/file-picker-fzf-menu))
-           (query (minibuffer-contents-no-properties)))
-      (unless (and session
-                   (my/file-picker-ivy-fzf-session-active session))
-        (user-error "No safe fzf file session is active"))
-      (setf (my/file-picker-ivy-fzf-session-root session) root)
-      (setq-local my/file-picker-root root)
-      (my/file-picker-start-fzf-generation session args query))))
+  (let* ((project (project-current t))
+         (session my/file-picker-active-ivy-fzf-session)
+         (root (file-name-as-directory (project-root project)))
+         (args (transient-args 'my/file-picker-fzf-menu))
+         (query (minibuffer-contents-no-properties)))
+    (unless (and session
+                 (my/file-picker-ivy-fzf-session-active session))
+      (user-error "No safe fzf file session is active"))
+    (setf (my/file-picker-ivy-fzf-session-root session) root)
+    (setq-local my/file-picker-root root)
+    (my/file-picker-start-fzf-generation session args query)))
 
 (defun my/file-picker-fzf-export ()
   "Exit Ivy and open a Dired snapshot of the active safe fzf candidates."
@@ -564,8 +517,7 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
                     (minibuffer-with-setup-hook
                         (lambda ()
                           (setq-local my/file-picker-kind 'recursive
-                                      my/file-picker-root root
-                                      my/file-picker-query-syntax 'literal)
+                                      my/file-picker-root root)
                           (setf
                            (my/file-picker-ivy-fzf-session-minibuffer session)
                            (current-buffer)))
@@ -644,8 +596,10 @@ when KIND is `project'."
                       (my/file-picker-recursive-session
                        current-root current-initial literal-initial)))))
               (pcase prompt-result
-                (`(selected ,path)
-                 (setq result (find-file path)
+                (`(selected ,selection)
+                 (setq result (if (bufferp selection)
+                                  selection
+                                (find-file selection))
                        current-kind nil))
                 (`(toggle-recursive ,query)
                  (let* ((directory (file-name-directory query))

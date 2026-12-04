@@ -175,31 +175,19 @@ a target descriptor and returns non-nil when its backing terminal is live."
     ('ghostel
      (require 'ghostel)
      (let ((buffer (plist-get target :buffer)))
-       (unless (my/ghostel-target-live-p target)
-         (when replay
-           (my/send-text-save-last-target nil))
-         (user-error "Ghostel target is no longer available"))
-       (condition-case error-data
-           (with-current-buffer buffer
-             (ghostel-paste-string text))
-         (error
-          (unless (my/ghostel-target-live-p target)
-            (when replay
-              (my/send-text-save-last-target nil)))
-          (signal (car error-data) (cdr error-data))))
-       (unless (my/ghostel-target-live-p target)
-         (when replay
-           (my/send-text-save-last-target nil))
-         (user-error "Ghostel target is no longer available"))
-       (condition-case error-data
-           (with-current-buffer buffer
-             (ghostel-send-key "return"))
-         (error
-          (unless (my/ghostel-target-live-p target)
-            (when replay
-              (my/send-text-save-last-target nil)))
-          (signal (car error-data) (cdr error-data))))
-       (unless (my/ghostel-target-live-p target)
+       (unless
+           (condition-case error-data
+               (when (my/ghostel-target-live-p target)
+                 (with-current-buffer buffer
+                   (ghostel-paste-string text))
+                 (when (my/ghostel-target-live-p target)
+                   (with-current-buffer buffer
+                     (ghostel-send-key "return"))
+                   (my/ghostel-target-live-p target)))
+             (error
+              (when (and replay (not (my/ghostel-target-live-p target)))
+                (my/send-text-save-last-target nil))
+              (signal (car error-data) (cdr error-data))))
          (when replay
            (my/send-text-save-last-target nil))
          (user-error "Ghostel target is no longer available"))))

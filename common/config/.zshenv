@@ -1,0 +1,1 @@
+export EMACS_SOCKET_NAME=main

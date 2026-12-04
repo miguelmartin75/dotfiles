@@ -5,25 +5,25 @@
 
 (defconst my/reviewed-completion-vc-packages
   '((ivy
-     (ivy :url "https://github.com/abo-abo/swiper.git")
+     (:url "https://github.com/abo-abo/swiper.git")
      "0d02f5063d36ff4fa6138f0973c83c6d3874fba0")
     (counsel
-     (counsel :url "https://github.com/abo-abo/swiper.git")
+     (:url "https://github.com/abo-abo/swiper.git")
      "0d02f5063d36ff4fa6138f0973c83c6d3874fba0")
     (swiper
-     (swiper :url "https://github.com/abo-abo/swiper.git")
+     (:url "https://github.com/abo-abo/swiper.git")
      "0d02f5063d36ff4fa6138f0973c83c6d3874fba0")
     (consult
-     (consult :url "https://github.com/minad/consult.git")
+     (:url "https://github.com/minad/consult.git")
      "1b217ca2fb8bcfc4bb56feef829d1bb2b61c85b1")
     (embark
-     (embark :url "https://github.com/oantolin/embark.git")
+     (:url "https://github.com/oantolin/embark.git")
      "87e53827cf6659dcc4ac4e54be9af34aeca44f6e")
     (embark-consult
-     (embark-consult :url "https://github.com/oantolin/embark.git")
+     (:url "https://github.com/oantolin/embark.git")
      "87e53827cf6659dcc4ac4e54be9af34aeca44f6e")
     (transient
-     (transient :url "https://github.com/magit/transient.git")
+     (:url "https://github.com/magit/transient.git")
      "03c8ccc6aab24021787aada2be12d64cb1f436e8"))
   "Reviewed VC specifications for every direct completion dependency.")
 
@@ -44,7 +44,7 @@
              install-error)
         (when (null vc-descriptors)
           (condition-case err
-              (package-vc-install spec revision)
+              (package-vc-install (cons name spec) revision)
             (error
              (setq install-error (error-message-string err)))))
 
@@ -130,13 +130,9 @@
                   "f94076985ba46bf629abc9615c9b1fefcc3390ef")))
             vc-packages))
          (package-vc-selected-packages
-          (append
-           (mapcar (lambda (entry)
-                     (cons (car entry) (cdr (cadr entry))))
-                   my/reviewed-completion-vc-packages)
-           (mapcar (lambda (entry)
-                     (cons (car entry) (cadr entry)))
-                   vc-packages)))
+          (mapcar (lambda (entry)
+                    (cons (car entry) (cadr entry)))
+                  (append my/reviewed-completion-vc-packages vc-packages)))
          (custom-state-file (make-temp-file "emacs-package-custom-" nil ".el"))
          (custom-file custom-state-file))
     (unwind-protect
@@ -171,8 +167,7 @@
                     org-roam-bibtex        ; bibliography-backed Roam notes
                     php-mode               ; PHP editing and indentation
                     zig-mode))))           ; Zig editing and Eglot mode identity
-            (when missing-packages
-              (package-refresh-contents))
+            (package-refresh-contents)
             (dolist (package missing-packages)
               (package-install package))
 
@@ -181,8 +176,6 @@
             ;; provisioned so a partial archive upgrade cannot leave Magit
             ;; calling an incompatible Magit-Section API.
             (when (package-installed-p 'magit)
-              (unless missing-packages
-                (package-refresh-contents))
               (if (package-installed-p 'magit-section)
                   (package-upgrade 'magit-section)
                 (package-install 'magit-section))))

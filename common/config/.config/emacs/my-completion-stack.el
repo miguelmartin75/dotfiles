@@ -38,19 +38,20 @@
 (defvar my/completion-stack-saved nil
   "Completion stack preference restored and persisted by Savehist.")
 
-(defvar my/completion-stack-captured nil
-  "Whether the native completion and Xref state has been captured.")
-
-(defvar my/completion-stack-native-reader nil
+(defvar my/completion-stack-native-reader
+  completing-read-function
   "Native value of `completing-read-function'.")
 
-(defvar my/completion-stack-native-completion-in-region-function nil
+(defvar my/completion-stack-native-completion-in-region-function
+  completion-in-region-function
   "Native value of `completion-in-region-function'.")
 
-(defvar my/completion-stack-native-xref-show-xrefs-function nil
+(defvar my/completion-stack-native-xref-show-xrefs-function
+  xref-show-xrefs-function
   "Native value of `xref-show-xrefs-function'.")
 
-(defvar my/completion-stack-native-xref-show-definitions-function nil
+(defvar my/completion-stack-native-xref-show-definitions-function
+  xref-show-definitions-function
   "Native value of `xref-show-definitions-function'.")
 
 (defvar my/completion-stack-which-key-configured nil
@@ -63,16 +64,6 @@
   '("\\`\\*ivy-occur\\(?: .+\\)?\\*\\(?:<[0-9]+>\\)?\\'"
     (display-buffer-same-window display-buffer-reuse-window))
   "Display Ivy Occur results in the window that launched the reader.")
-
-(unless my/completion-stack-captured
-  (setq my/completion-stack-native-reader completing-read-function
-        my/completion-stack-native-completion-in-region-function
-        completion-in-region-function
-        my/completion-stack-native-xref-show-xrefs-function
-        xref-show-xrefs-function
-        my/completion-stack-native-xref-show-definitions-function
-        xref-show-definitions-function
-        my/completion-stack-captured t))
 
 (defun my/configure-ivy-minibuffer-map ()
   "Install the profile-owned Ivy minibuffer bindings once."

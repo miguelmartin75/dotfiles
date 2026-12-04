@@ -54,15 +54,6 @@
  '(warning-suppress-log-types
    '((org-element org-element-cache) (org-element org-element-parser)
      (comp))))
-(custom-set-faces
- ;; custom-set-faces was added by Custom.
- ;; If you edit it by hand, you could mess it up, so be careful.
- ;; Your init file should contain only one such instance.
- ;; If there is more than one, they won't work right.
- )
-
-
-
 (setq gc-cons-threshold (* 1000 1024 1024)
       read-process-output-max (* 1024 1024)
 )
@@ -89,7 +80,6 @@
                   "my-search.el"
                   "my-org-datetree.el"
                   "my-workflow.el"
-                  "my-agent-events.el"
                   "my-send-text.el"
                   "my-window-layouts.el"
                   "my-workspace-state.el"))
@@ -189,8 +179,6 @@
 (setq display-line-numbers-type 'relative)
 (add-hook 'prog-mode-hook #'display-line-numbers-mode)
 
-(setq-default indent-tabs-mode nil)  ;; no tabs
-
 
 
 
@@ -232,8 +220,6 @@
 
 
 (setq c-default-style "bsd" c-basic-offset 4)
-
-(setq indent-tabs-mode nil)
 
 (setq-default indent-tabs-mode nil)  ; Use spaces instead of tabs
 (setq-default tab-width 2)           ; Set tab width to 2
@@ -284,14 +270,11 @@
 
 (use-package tab-bar
   :config
-  (setq tab-bar-select-tab-modifiers '(super)
+  (setopt tab-bar-select-tab-modifiers '(super)
         tab-bar-tab-hints t
         tab-bar-new-tab-choice "*scratch*"))
 
-(defvar my/default-font-size 13)
-(defvar my/default-variable-font-size 13)
-(setq my/default-font-size 13.5)
-(setq my/default-variable-font-size 13.5)
+(defvar my/default-font-size 13.5)
 
 (set-face-attribute 'default nil
   :font (font-spec :family "JetBrains Mono"
@@ -402,6 +385,15 @@
 
    :config
    (evil-mode 1)
+   (defun my/finish-client-edit (&optional force)
+     "Finish an Emacsclient edit before Evil closes its window."
+     (when server-buffer-clients
+       (if force
+           (server-buffer-done (current-buffer))
+         (server-edit))
+
+       t))
+   (advice-add 'evil-quit :before-until #'my/finish-client-edit)
    (define-key evil-insert-state-map (kbd "C-g") 'evil-normal-state)
    (define-key evil-insert-state-map (kbd "C-h") 'evil-delete-backward-char-and-join)
    (define-key evil-normal-state-map (kbd "gd") #'xref-find-definitions)
@@ -968,6 +960,13 @@
    (t
     (user-error "Not in a Markdown buffer"))))
 
+(defconst my/markdown-nonparagraph-properties
+  '(markdown-blockquote markdown-hr
+    markdown-yaml-metadata-begin markdown-yaml-metadata-end
+    markdown-yaml-metadata-section markdown-metadata-key
+    markdown-metadata-value markdown-metadata-markup)
+  "Text properties identifying non-paragraph Markdown blocks.")
+
 (defun my/markdown-swap-paragraphs (up)
   "Swap the paragraph at point with its adjacent Markdown paragraph.
 When UP is non-nil, swap with the preceding paragraph."
@@ -995,21 +994,10 @@ When UP is non-nil, swap with the preceding paragraph."
           (when (or (markdown-code-block-at-point-p)
                     (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
                     (markdown-line-is-reference-definition-p)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-blockquote)
-                    (get-text-property (line-beginning-position) 'markdown-hr)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-begin)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-end)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-section)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-key)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-value)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-markup))
+                    (seq-some
+                     (lambda (property)
+                       (get-text-property (line-beginning-position) property))
+                     my/markdown-nonparagraph-properties))
             (user-error "Not in an ordinary Markdown paragraph"))
           (setq current-bounds (markdown-bounds-of-thing-at-point 'paragraph))
           (unless current-bounds
@@ -1037,21 +1025,10 @@ When UP is non-nil, swap with the preceding paragraph."
                     (markdown-code-block-at-point-p)
                     (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
                     (markdown-line-is-reference-definition-p)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-blockquote)
-                    (get-text-property (line-beginning-position) 'markdown-hr)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-begin)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-end)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-section)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-key)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-value)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-markup))
+                    (seq-some
+                     (lambda (property)
+                       (get-text-property (line-beginning-position) property))
+                     my/markdown-nonparagraph-properties))
             (user-error "Not in an ordinary Markdown paragraph"))
           (setq current-heading
                 (when (markdown-back-to-heading-over-code-block nil t)
@@ -1117,21 +1094,10 @@ When UP is non-nil, swap with the preceding paragraph."
                     (markdown-code-block-at-point-p)
                     (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
                     (markdown-line-is-reference-definition-p)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-blockquote)
-                    (get-text-property (line-beginning-position) 'markdown-hr)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-begin)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-end)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-yaml-metadata-section)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-key)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-value)
-                    (get-text-property (line-beginning-position)
-                                       'markdown-metadata-markup))
+                    (seq-some
+                     (lambda (property)
+                       (get-text-property (line-beginning-position) property))
+                     my/markdown-nonparagraph-properties))
             (user-error "Adjacent Markdown block is not a paragraph"))
           (dolist (bounds (list (cons current-start current-end)
                                 (cons adjacent-start adjacent-end)))
@@ -1143,14 +1109,8 @@ When UP is non-nil, swap with the preceding paragraph."
                         (markdown-code-block-at-point-p)
                         (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
                         (markdown-line-is-reference-definition-p)
-                        (markdown-text-property-at-point 'markdown-blockquote)
-                        (markdown-text-property-at-point 'markdown-hr)
-                        (markdown-text-property-at-point 'markdown-yaml-metadata-begin)
-                        (markdown-text-property-at-point 'markdown-yaml-metadata-end)
-                        (markdown-text-property-at-point 'markdown-yaml-metadata-section)
-                        (markdown-text-property-at-point 'markdown-metadata-key)
-                        (markdown-text-property-at-point 'markdown-metadata-markup)
-                        (markdown-text-property-at-point 'markdown-metadata-value)
+                        (seq-some #'markdown-text-property-at-point
+                                  my/markdown-nonparagraph-properties)
                         (and (looking-at-p markdown-regex-declarative-metadata)
                              (markdown-metadata-line-p
                               (point) markdown-regex-declarative-metadata))
@@ -1701,8 +1661,6 @@ When UP is non-nil, swap with the preceding paragraph."
 (require 'my-org-datetree
          (expand-file-name "my-org-datetree.el" my/config-directory))
 (my/workflow-refresh-agenda)
-(require 'my-agent-events
-         (expand-file-name "my-agent-events.el" my/config-directory))
 (when (and (not noninteractive)
            (not (daemonp))
            (not (server-running-p server-name)))
@@ -1767,8 +1725,9 @@ When UP is non-nil, swap with the preceding paragraph."
           evil-ghostel-escape 'terminal)
   ;; Terminal input uses Ghostel char mode so control keys go directly to the
   ;; PTY.  C-b remains the deliberate tmux-style prefix exception, with C-b C-b
-  ;; sending literal Ctrl-B.  Command+Escape enters Ghostel Emacs mode and Evil
-  ;; normal state, while C-c, C-x, C-h, M-x, C-b, and M-SPC belong to Emacs.
+  ;; sending literal Ctrl-B.  M-x selects an Emacs command in either mode.
+  ;; Command+: and Command+Escape enter Ghostel Emacs mode and Evil normal
+  ;; state, where C-c, C-x, C-h, C-b, and M-SPC belong to Emacs.
   ;; Command+Escape or an insert-like key returns to char mode.
   :hook (ghostel-mode . evil-ghostel-mode)
   :config
@@ -1789,12 +1748,17 @@ When UP is non-nil, swap with the preceding paragraph."
                 #'my/ghostel-enter-terminal-input))
   (keymap-set ghostel-char-mode-map "s-<escape>"
               #'my/ghostel-enter-emacs-mode)
+  (keymap-set ghostel-char-mode-map "s-:" #'my/ghostel-enter-emacs-mode)
+  (keymap-set ghostel-char-mode-map "M-x" #'my/select-command)
   (dolist (map (list ghostel-semi-char-mode-map ghostel-char-mode-map))
     (keymap-set map "s-j" #'my/open-cwd-terminal)
     (keymap-set map "s-J" #'my/open-project-ghostel)
     (keymap-set map "s-a" #'my/work-codex-and-select-agent))
   (evil-define-key 'insert evil-ghostel-mode-map
-    (kbd "s-<escape>") #'my/ghostel-enter-emacs-mode)
+    (kbd "s-<escape>") #'my/ghostel-enter-emacs-mode
+    (kbd "s-:") #'my/ghostel-enter-emacs-mode
+    (kbd "M-x") #'my/select-command
+    (kbd "S-<left>") #'ghostel--send-event)
   (evil-define-key 'normal evil-ghostel-mode-map
     (kbd "i") #'my/ghostel-enter-terminal-input
     (kbd "a") #'my/ghostel-enter-terminal-input
@@ -1807,7 +1771,7 @@ When UP is non-nil, swap with the preceding paragraph."
     (kbd "C-c") (keymap-lookup (current-global-map) "C-c")
     (kbd "C-x") (keymap-lookup (current-global-map) "C-x")
     (kbd "C-h") (keymap-lookup (current-global-map) "C-h")
-    (kbd "M-x") #'execute-extended-command))
+    (kbd "M-x") #'my/select-command))
 
 (defvar ghostel-compile-buffer-name)
 (use-package ghostel-compile
@@ -1947,46 +1911,6 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
 (global-set-key (kbd "C-x R") #'my/soft-reload)
 (global-set-key (kbd "C-c C-c") #'eval-region)
 (global-set-key
- (kbd "s-1")
- (lambda ()
-   (interactive)
-   (tab-select 1)))
-(global-set-key
- (kbd "s-2")
- (lambda ()
-   (interactive)
-   (tab-select 2)))
-(global-set-key
- (kbd "s-3")
- (lambda ()
-   (interactive)
-   (tab-select 3)))
-(global-set-key
- (kbd "s-4")
- (lambda ()
-   (interactive)
-   (tab-select 4)))
-(global-set-key
- (kbd "s-5")
- (lambda ()
-   (interactive)
-   (tab-select 5)))
-(global-set-key
- (kbd "s-6")
- (lambda ()
-   (interactive)
-   (tab-select 6)))
-(global-set-key
- (kbd "s-7")
- (lambda ()
-   (interactive)
-   (tab-select 7)))
-(global-set-key
- (kbd "s-8")
- (lambda ()
-   (interactive)
-   (tab-select 8)))
-(global-set-key
  (kbd "s-9")
  (lambda ()
    (interactive)
@@ -2028,7 +1952,8 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
 
 (dolist
     (binding
-     '(("," . my/select-buffer)
+     '(("," . my/select-context-buffer)
+       ("." . my/select-all-buffers)
        ("RET" . my/toggle-search-highlighting)
        ("/" . my/search-line)
        ("?" . my/select-isearch-history)
@@ -2314,6 +2239,8 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
   (which-key-add-keymap-based-replacements
     my/leader-map
     "a" "ai"
+    "," "project/directory buffers"
+    "." "all buffers"
     "b" "buffers"
     "c" "code"
     "d" "diagnostics"

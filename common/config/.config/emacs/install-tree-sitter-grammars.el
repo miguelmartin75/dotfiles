@@ -46,14 +46,18 @@
   (let ((staging-dir
          (make-temp-file (expand-file-name ".grammar-stage-" out-dir) t)))
     (unwind-protect
-        (progn
+        (let ((staged-libraries
+               (mapcar (lambda (recipe)
+                         (let ((language (car recipe)))
+                           (cons language
+                                 (expand-file-name
+                                  (format "libtree-sitter-%s%s" language extension)
+                                  staging-dir))))
+                       treesit-language-source-alist)))
           (let ((treesit-extra-load-path (list staging-dir)))
-            (dolist (recipe treesit-language-source-alist)
-              (let* ((language (car recipe))
-                     (staged-library
-                      (expand-file-name
-                       (format "libtree-sitter-%s%s" language extension)
-                       staging-dir))
+            (dolist (entry staged-libraries)
+              (let* ((language (car entry))
+                     (staged-library (cdr entry))
                      (isolated-user-dir
                       (expand-file-name "isolated-user" staging-dir))
                      (function-name
@@ -75,27 +79,17 @@
                 (treesit-install-language-grammar language staging-dir)
                 (unless (file-exists-p staged-library)
                   (error "Staged Tree-sitter grammar is missing: %s" language))
-                (let ((validation-buffer
-                       (generate-new-buffer " *tree-sitter-validation*")))
-                  (unwind-protect
-                      (unless (zerop
-                               (call-process
-                                (expand-file-name invocation-name
-                                                  invocation-directory)
-                                nil validation-buffer nil
-                                "-Q" "--batch" "--eval" validation-form))
-                        (error "Staged Tree-sitter grammar failed validation: %s\n%s"
-                               language
-                               (with-current-buffer validation-buffer
-                                 (buffer-string))))
-                    (kill-buffer validation-buffer))))))
+                (with-temp-buffer
+                  (unless (zerop
+                           (call-process
+                            (expand-file-name invocation-name invocation-directory)
+                            nil t nil "-Q" "--batch" "--eval" validation-form))
+                    (error "Staged Tree-sitter grammar failed validation: %s\n%s"
+                           language (buffer-string)))))))
 
-          (dolist (recipe treesit-language-source-alist)
-            (let* ((language (car recipe))
-                   (staged-library
-                    (expand-file-name
-                     (format "libtree-sitter-%s%s" language extension)
-                     staging-dir))
+          (dolist (entry staged-libraries)
+            (let* ((language (car entry))
+                   (staged-library (cdr entry))
                    (library (expand-file-name
                              (file-name-nondirectory staged-library)
                              out-dir))

@@ -10,13 +10,8 @@
 
 (require 'subr-x)
 (require 'tab-bar)
+(require 'my-window-layouts)
 (require 'my-workflow)
-
-(declare-function my/layout-entry "my-window-layouts" (layout))
-(declare-function my/layout-target-matches-root-p "my-window-layouts"
-                  (target root))
-(declare-function my/workspace-configuration-select "my-window-layouts"
-                  (&optional id state))
 
 (defgroup my/workspace-state nil
   "Restartable named workspace configurations."
@@ -36,10 +31,7 @@
 
 (defun my/workspace-state-zmx-descriptor (target)
   "Return TARGET's reconstructable zmx descriptor, or nil."
-  (when (and (listp target)
-             (eq (plist-get target :type) 'zmx)
-             (stringp (plist-get target :name))
-             (not (string-empty-p (plist-get target :name)))
+  (when (and (my/layout-zmx-target-p target)
              (stringp (plist-get target :directory))
              (stringp (plist-get target :cwd)))
     (list :type 'zmx
@@ -125,11 +117,16 @@
       (user-error "Workspace edit file must be a file name"))
     (dolist (property '(:terminal-target :agent-target))
       (when (plist-member record property)
-        (let ((target
-               (my/workspace-state-zmx-descriptor (plist-get record property))))
+        (let* ((target
+                (my/workspace-state-zmx-descriptor (plist-get record property)))
+               (agent-session (when (eq property :agent-target)
+                                (plist-get (cdr (assq 'agent my/window-layouts))
+                                           :session))))
           (unless target
             (user-error "Workspace %s has an invalid zmx descriptor" id))
-          (unless (my/layout-target-matches-root-p target root)
+          (unless (or (and (stringp agent-session)
+                           (equal (plist-get target :name) agent-session))
+                      (my/layout-target-matches-root-p target root))
             (user-error "Workspace %s has a zmx descriptor for another root" id)))))
     record))
 

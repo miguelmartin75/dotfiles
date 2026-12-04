@@ -22,7 +22,6 @@
 (declare-function swiper-all "swiper" (&optional initial-input))
 (declare-function swiper-isearch "swiper" (&optional initial-input))
 
-(defvar consult-buffer-list-function)
 (defvar consult-line-start-from-top)
 (defvar consult-ripgrep-args)
 (defvar consult-async-split-style)
@@ -95,12 +94,10 @@
 (defvar my/search-active-rg-session nil
   "Active repository-owned Ivy ripgrep session, or nil.")
 
-(defvar my/search-rg-map
-  (let ((map (make-sparse-keymap)))
-    (keymap-set map "C-q" #'my/search-rg-export)
-    (keymap-set map "C-c C-o" #'my/search-rg-export)
-    map)
-  "Keymap added to the repository-owned Ivy ripgrep reader.")
+(defvar-keymap my/search-rg-map
+  :doc "Keymap added to the repository-owned Ivy ripgrep reader."
+  "C-q" #'my/search-rg-export
+  "C-c C-o" #'my/search-rg-export)
 
 (defun my/search-argument (name args &optional default)
   "Return saved transient value for NAME in ARGS, or DEFAULT."
@@ -136,7 +133,7 @@
   "Return public project buffers and files as a completion alist."
   (let* ((project (project-current t))
          (root (file-name-as-directory (project-root project)))
-         (buffers (my/search-project-buffers))
+         (buffers (project-buffers project))
          result)
     (dolist (buffer buffers)
       (push (cons (format "%s (buffer)" (buffer-name buffer)) buffer) result))
@@ -198,9 +195,8 @@
 (defun my/search-consult-lines (buffers args)
   "Search BUFFERS through Consult using stack-neutral ARGS."
   (let ((case-fold-search (my/search-case-fold-p args))
-        (completion-ignore-case (my/search-case-fold-p args))
-        (consult-buffer-list-function (lambda () buffers)))
-    (consult-line-multi '(:sort alpha-current :filter nil))))
+        (completion-ignore-case (my/search-case-fold-p args)))
+    (consult-line-multi `(:sort alpha-current :filter nil :buffer-list ,buffers))))
 
 (defun my/search-lines ()
   "Search multiple buffers with the applied completion stack."
@@ -234,19 +230,42 @@
 (defun my/select-buffer ()
   "Select a buffer with the applied completion stack and saved scope."
   (interactive)
-  (let ((args (transient-args 'my/search-buffer-menu)))
+  (let* ((args (transient-args 'my/search-buffer-menu))
+         (completion-ignore-case (my/search-case-fold-p args))
+         (ivy-case-fold-search-default (my/search-ivy-case-fold-p args)))
     (if (string-equal (my/search-argument "--scope=" args "all") "project")
-        (let ((completion-ignore-case (my/search-case-fold-p args))
-              (ivy-case-fold-search-default (my/search-ivy-case-fold-p args)))
-          (if (eq my/completion-stack 'ivy-counsel)
-              (my/select-project-buffer)
-            (consult-project-buffer)))
-      (let ((completion-ignore-case (my/search-case-fold-p args))
-            (ivy-case-fold-search-default (my/search-ivy-case-fold-p args)))
         (if (eq my/completion-stack 'ivy-counsel)
-            (my/search-run-with-preview-restoration
-             #'counsel-switch-buffer)
-          (consult-buffer))))))
+            (my/select-project-buffer)
+          (consult-project-buffer))
+      (my/select-all-buffers))))
+
+(defun my/select-context-buffer ()
+  "Select an open buffer in the current project or current directory."
+  (interactive)
+  (let* ((project (project-current))
+         (directory (expand-file-name default-directory))
+         (buffers
+          (if project
+              (project-buffers project)
+            (seq-filter
+             (lambda (buffer)
+               (equal directory
+                      (expand-file-name
+                       (buffer-local-value 'default-directory buffer))))
+             (buffer-list))))
+         (selected
+          (completing-read
+           (if project "Project buffer: " "Directory buffer: ")
+           (mapcar #'buffer-name buffers)
+           nil t)))
+    (switch-to-buffer selected)))
+
+(defun my/select-all-buffers ()
+  "Select an open buffer using the active completion stack."
+  (interactive)
+  (if (eq my/completion-stack 'ivy-counsel)
+      (my/search-run-with-preview-restoration #'counsel-switch-buffer)
+    (consult-buffer)))
 
 (defun my/search-ripgrep-arguments (args query)
   "Translate recognized ARGS and QUERY into one argv-only rg command."
@@ -474,8 +493,9 @@
                     (and (eq state 'exit) (= status 1)))
           (message "ripgrep search failed with status %s" status))))))
 
-(defun my/search-rg-start-generation (session query)
-  "Replace SESSION's process with one argv-only generation for QUERY."
+(defun my/search-rg-collection (session query &rest ignored)
+  "Replace SESSION's generation for editable QUERY, clearing empty results."
+  (ignore ignored)
   (setf (my/search-rg-session-generation session)
         (1+ (my/search-rg-session-generation session)))
   (my/search-rg-stop-process session)
@@ -483,51 +503,38 @@
         (my/search-rg-session-tail session) ""
         (my/search-rg-session-candidates session) nil
         (my/search-rg-session-preview-candidate session) nil)
-  (let* ((generation (my/search-rg-session-generation session))
-         (root (my/search-rg-session-root session))
-         (buffer (generate-new-buffer " *my-search-rg*"))
-         (default-directory root)
-         (command
-          (append (my/search-ripgrep-arguments
-                   (my/search-rg-session-args session) query)
-                  (list "--" root))))
-    (setf (my/search-rg-session-buffer session) buffer)
-    (condition-case condition
-        (setf (my/search-rg-session-process session)
-              (make-process
-               :name (format "my-search-rg-%d" generation)
-               :buffer buffer
-               :stderr buffer
-               :command command
-               :coding 'utf-8-unix
-               :connection-type 'pipe
-               :noquery t
-               :filter
-               (lambda (process output)
-                 (my/search-rg-filter session generation process output))
-               :sentinel
-               (lambda (process _event)
-                 (my/search-rg-sentinel session generation process))))
-      ((error quit)
-       (my/search-rg-stop-process session)
-       (signal (car condition) (cdr condition))))
-  0))
-
-(defun my/search-rg-collection (session query &rest ignored)
-  "Start the current SESSION generation for editable QUERY."
-  (ignore ignored)
   (if (string-empty-p query)
-      (progn
-        (setf (my/search-rg-session-generation session)
-              (1+ (my/search-rg-session-generation session)))
-        (my/search-rg-stop-process session)
-        (setf (my/search-rg-session-stopping session) nil
-              (my/search-rg-session-tail session) ""
-              (my/search-rg-session-candidates session) nil
-              (my/search-rg-session-preview-candidate session) nil)
-        (my/search-rg-publish session)
-        0)
-    (my/search-rg-start-generation session query)))
+      (my/search-rg-publish session)
+    (let* ((generation (my/search-rg-session-generation session))
+           (root (my/search-rg-session-root session))
+           (buffer (generate-new-buffer " *my-search-rg*"))
+           (default-directory root)
+           (command
+            (append (my/search-ripgrep-arguments
+                     (my/search-rg-session-args session) query)
+                    (list "--" root))))
+      (setf (my/search-rg-session-buffer session) buffer)
+      (condition-case condition
+          (setf (my/search-rg-session-process session)
+                (make-process
+                 :name (format "my-search-rg-%d" generation)
+                 :buffer buffer
+                 :stderr buffer
+                 :command command
+                 :coding 'utf-8-unix
+                 :connection-type 'pipe
+                 :noquery t
+                 :filter
+                 (lambda (process output)
+                   (my/search-rg-filter session generation process output))
+                 :sentinel
+                 (lambda (process _event)
+                   (my/search-rg-sentinel session generation process))))
+        ((error quit)
+         (my/search-rg-stop-process session)
+         (signal (car condition) (cdr condition))))))
+
+  0)
 
 (defun my/search-rg-visit (session display)
   "Visit typed metadata on accepted Ivy DISPLAY."

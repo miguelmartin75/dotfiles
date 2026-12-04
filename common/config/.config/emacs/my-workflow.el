@@ -9,6 +9,7 @@
 ;;; Code:
 
 (require 'calendar)
+(require 'cl-lib)
 (require 'dired)
 (require 'org)
 (require 'org-datetree)
@@ -73,7 +74,7 @@
      (lambda (store)
        (seq-some
         (lambda (directory)
-          (or (string-prefix-p (file-name-as-directory (expand-file-name directory))
+          (or (string-prefix-p (my/workspace-canonical-directory directory)
                                (expand-file-name file))
               (and (file-directory-p directory)
                    (file-in-directory-p file directory))))
@@ -160,10 +161,11 @@ beginning with
 
 Project discovery is nonprompting, preserves TRAMP prefixes, and never resolves
 symlinks with `file-truename'."
-  (let* ((directory (file-name-as-directory (expand-file-name directory)))
-         (project (project-current nil directory))
-         (root (if project (project-root project) directory)))
-    (file-name-as-directory (expand-file-name root))))
+  (let* ((directory (my/workspace-canonical-directory directory))
+         (project (project-current nil directory)))
+    (if project
+        (my/workspace-canonical-directory (project-root project))
+      directory)))
 
 (defun my/workspace-canonical-directory (directory)
   "Return exact DIRECTORY as an absolute name with one trailing slash."
@@ -405,8 +407,8 @@ and project log."
                                :key project-key
                                :root project-root))))))))))))))
 
-(defun my/workflow-discover-project-indexes (&optional store)
-  "Return schema-valid indexes in STORE, or both stores when omitted."
+(defun my/workflow-discover-project-schemas (&optional store)
+  "Return valid project schemas in STORE or both stores, sorted by file."
   (let (result)
     (dolist (store (if store (list store) '("shared" "private")))
       (let ((root (my/workflow-project-storage-directory store)))
@@ -418,8 +420,9 @@ and project log."
                 (when (file-regular-p index)
                   (let ((schema (my/workflow-project-schema (find-file-noselect index))))
                     (when (and schema (equal (plist-get schema :key) project-key))
-                      (push index result))))))))))
-    (sort result #'string-lessp)))
+                      (push (plist-put schema :index index) result))))))))))
+    (sort result (lambda (a b)
+                   (string-lessp (plist-get a :index) (plist-get b :index))))))
 
 (defun my/workflow-project-choices (&optional store)
   "Return store-qualified existing project directory names in STORE or both."
@@ -439,7 +442,8 @@ and project log."
   (setq org-agenda-files
         (append (when (file-exists-p my/workflow-life-file)
                   (list my/workflow-life-file))
-                (my/workflow-discover-project-indexes))))
+                (mapcar (lambda (schema) (plist-get schema :index))
+                        (my/workflow-discover-project-schemas)))))
 
 (defun my/workflow-register-agenda-index (index)
   "Make existing canonical INDEX available to this Emacs agenda session."
@@ -452,14 +456,6 @@ and project log."
          (name (and project (project-name project)))
          (fallback (file-name-nondirectory (directory-file-name root))))
     (or name fallback "project")))
-
-(defun my/workflow-read-project-key (root &optional store)
-  "Read a project key for ROOT from safe existing choices or a new key."
-  (let* ((default (my/workflow-project-key-for-root root))
-         (choices (mapcar (lambda (choice) (substring choice (1+ (length (or store "shared")))))
-                          (my/workflow-project-choices (or store "shared"))))
-         (project-key (completing-read "Project key: " choices nil nil default)))
-    (my/workflow-validate-project-key project-key)))
 
 (defun my/workflow-read-project-selection (&optional root store existing-only)
   "Return a (STORE . KEY) selection, optionally requiring an existing project."
@@ -543,6 +539,17 @@ explicit confirmation before reuse."
     (my/workflow-register-agenda-index index)
     schema))
 
+(defmacro my/with-workspace-rollback (tabs windows &rest body)
+  "Run BODY, restoring the saved TABS and WINDOWS before re-signaling failure."
+  (declare (indent 2) (debug t))
+  (let ((failure (make-symbol "failure")))
+    `(condition-case ,failure
+         (progn ,@body)
+       (t
+        (set-window-configuration ,windows)
+        (tab-bar-tabs-set ,tabs)
+        (signal (car ,failure) (cdr ,failure))))))
+
 (defun my/work-project-open (&optional project-key workspace store)
   "Open PROJECT-KEY at Docs, or browse its notes directory without an index.
 
@@ -571,17 +578,12 @@ Opening never creates project data or changes task bindings."
               (user-error "Workspace root does not exist: %s" root))
             (let ((tabs (copy-tree (tab-bar-tabs)))
                   (windows (current-window-configuration)))
-              (condition-case error-data
-                  (progn
-                    (my/workspace-select-or-create-tab
-                     root (my/workspace-default-id root) project-key)
-                    (my/tab-set-current-property 'my/layout-edit-buffer buffer)
-                    (my/layout-render buffer nil)
-                    (my/tab-set-current-property 'my/layout-current 'focus))
-                (t
-                 (set-window-configuration windows)
-                 (tab-bar-tabs-set tabs)
-                 (signal (car error-data) (cdr error-data))))))
+              (my/with-workspace-rollback tabs windows
+                (my/workspace-select-or-create-tab
+                 root (my/workspace-default-id root) project-key)
+                (my/tab-set-current-property 'my/layout-edit-buffer buffer)
+                (my/layout-render buffer nil)
+                (my/tab-set-current-property 'my/layout-current 'focus))))
         (pop-to-buffer buffer))
       (when schema
         (widen)
@@ -634,9 +636,6 @@ both the project key and selected root."
   (interactive)
   (my/work-project-open nil current-prefix-arg (my/work-store-read)))
 
-(defvar my/work-roam-store "shared"
-  "Store currently selected for Org-roam's directory and database.")
-
 (with-eval-after-load 'org-roam
   (cl-defmethod org-roam-node-slug :around ((node org-roam-node))
     (replace-regexp-in-string "_" "-" (cl-call-next-method))))
@@ -668,8 +667,7 @@ contains legacy imports.  An unfinished capture must be finalized first."
         (org-roam-db-autosync-mode -1))
       (setq org-roam-directory directory
             org-roam-db-location database
-            org-roam-file-exclude-regexp exclusions
-            my/work-roam-store store))
+            org-roam-file-exclude-regexp exclusions))
     (if org-roam-db-autosync-mode
         (org-roam-db-sync)
       (org-roam-db-autosync-mode 1))))
@@ -693,16 +691,15 @@ contains legacy imports.  An unfinished capture must be finalized first."
     (if (org-roam-node-file node)
         (org-roam-node-visit node current-prefix-arg)
       (my/work-roam-capture-note (org-roam-node-title node)
-                                (expand-file-name "inbox/" my/work-shared-directory)
-                                "shared"))))
+                                (expand-file-name "inbox/" my/work-shared-directory)))))
 
 (defun my/work-roam-find-select-store ()
   "Choose a store and find one of its Org-roam notes."
   (interactive)
   (let ((store (my/work-store-read)))
-    (my/work-roam-select-store store)
     (if (equal store "shared")
         (my/work-roam-find-shared)
+      (my/work-roam-select-store store)
       (org-roam-node-visit (org-roam-node-read nil nil nil t) current-prefix-arg))))
 
 (defun my/work-roam-insert ()
@@ -716,11 +713,10 @@ contains legacy imports.  An unfinished capture must be finalized first."
         (org-insert-link nil (concat "id:" (org-roam-node-id node))
                          (org-roam-node-title node))))))
 
-(defun my/work-roam-capture-note (title directory store)
-  "Capture TITLE as a new semantic filename in DIRECTORY inside STORE.
+(defun my/work-roam-capture-note (title directory)
+  "Capture TITLE as a new semantic filename in the active store's DIRECTORY.
 
 Existing files and unsaved buffers at the destination are never reused."
-  (my/work-roam-select-store store)
   (let* ((title (my/workflow-validate-one-line title "Note title"))
          (node (org-roam-node-create :title title))
          (slug (my/workflow-validate-project-key (org-roam-node-slug node)))
@@ -741,9 +737,9 @@ Existing files and unsaved buffers at the destination are never reused."
 (defun my/work-inbox-note-create ()
   "Create a shared inbox note without a timestamp in its filename."
   (interactive)
-  (my/work-roam-capture-note (read-string "Note title: ")
-                              (expand-file-name "inbox/" my/work-shared-directory)
-                              "shared"))
+  (let ((title (read-string "Note title: ")))
+    (my/work-roam-select-store "shared")
+    (my/work-roam-capture-note title (expand-file-name "inbox/" my/work-shared-directory))))
 
 (defun my/work-project-note-create ()
   "Choose a store and project, then capture a named Org-roam project note."
@@ -754,7 +750,9 @@ Existing files and unsaved buffers at the destination are never reused."
     (unless (file-directory-p directory)
       (user-error "Project directory does not exist: %s" directory))
     (my/workflow-prepare-project key directory nil store)
-    (my/work-roam-capture-note (read-string "Note title: ") directory store)))
+    (let ((title (read-string "Note title: ")))
+      (my/work-roam-select-store store)
+      (my/work-roam-capture-note title directory))))
 
 (defun my/work-note-refile ()
   "Move the current Org note to a category or project while preserving IDs.
@@ -795,7 +793,8 @@ Require a saved, ordinary Org file and reject destination collisions."
       (rename-file source destination nil)
       (set-visited-file-name destination t)
       (org-roam-db-sync)
-      (my/work-roam-select-store store)
+      (unless (equal source-store store)
+        (my/work-roam-select-store store))
       (org-id-update-id-locations (list destination) t)
       (message "Moved note to %s" destination))))
 
@@ -840,15 +839,10 @@ Require a saved, ordinary Org file and reject destination collisions."
 
 (defun my/workflow-find-task (task-id)
   "Find TASK-ID across discovered canonical indexes, returning a task plist."
-  (let (result)
-    (dolist (index (my/workflow-discover-project-indexes))
-      (unless result
-        (let ((schema (my/workflow-project-schema (find-file-noselect index))))
-          (setq result
-                (seq-find (lambda (task) (equal (plist-get task :id) task-id))
-                          (append (my/workflow-tasks schema)
-                                  (my/workflow-tasks schema t)))))))
-    result))
+  (cl-loop for schema in (my/workflow-discover-project-schemas)
+           thereis (seq-find (lambda (task) (equal (plist-get task :id) task-id))
+                             (append (my/workflow-tasks schema)
+                                     (my/workflow-tasks schema t)))))
 
 (defun my/workflow-current-task ()
   "Return the active task projected into the current tab, or signal an error."
@@ -870,13 +864,10 @@ Require a saved, ordinary Org file and reject destination collisions."
 
 (defun my/workflow-task-set-property (task property value)
   "Set TASK's PROPERTY to VALUE, deleting it when VALUE is nil."
-  (with-current-buffer (find-file-noselect (plist-get task :file))
-    (save-excursion
-      (goto-char (plist-get task :position))
-      (org-back-to-heading t)
-      (if value
-          (org-entry-put nil property value)
-        (org-entry-delete nil property)))))
+  (let ((position (plist-get task :position)))
+    (if value
+        (org-entry-put position property value)
+      (org-entry-delete position property))))
 
 (defun my/workflow-save-buffer (buffer)
   "Save BUFFER as one explicit workflow transaction boundary."
@@ -930,21 +921,6 @@ Require a saved, ordinary Org file and reject destination collisions."
       (goto-char (line-beginning-position)))
     (point)))
 
-(defun my/workflow-journal-start-exists-p (task time)
-  "Return non-nil when TASK already has today's automatic start entry."
-  (let ((journal (my/workflow-journal-file (plist-get task :store) time)))
-    (when (file-exists-p journal)
-      (with-current-buffer (find-file-noselect journal)
-        (org-mode)
-        (org-with-wide-buffer
-         (save-excursion
-           (my/workflow-work-log-heading time)
-           (let ((end (save-excursion (org-end-of-subtree t))))
-             (re-search-forward
-              (concat "\\[\\[id:" (regexp-quote (plist-get task :id))
-                      "\\]\\[[^]]+\\]\\] start:")
-              end t))))))))
-
 (defun my/workflow-append-journal-entry (task kind text &optional time deduplicate-start)
   "Append TASK's reviewed KIND and TEXT to the global daily Work log.
 
@@ -956,32 +932,44 @@ place so an interrupted post-save tab commit can be retried safely."
   (let* ((text (my/workflow-validate-one-line text "Work-log text"))
          (time (or time (current-time)))
          (journal (my/workflow-journal-file (plist-get task :store) time))
+         (journal-exists (file-exists-p journal))
          (buffer (progn
                    (make-directory (file-name-directory journal) t)
                    (find-file-noselect journal)))
          inserted)
     (with-current-buffer buffer
       (org-mode)
-      (unless (and deduplicate-start
-                   (eq kind 'start)
-                   (my/workflow-journal-start-exists-p task time))
-        (my/workflow-work-log-heading time)
-        (org-end-of-subtree t)
-        (unless (bolp)
-          (newline))
-        (let ((note-file (plist-get task :note-file)))
-          (insert (concat (format "- [%s] [[id:%s][%s]] %s: %s"
-                                  (format-time-string "%H:%M" time)
-                                  (plist-get task :id)
-                                  (my/workflow-task-label task)
-                                  (symbol-name kind)
-                                  (string-trim text))
-                          (when note-file
-                            (format " [[file:%s][%s]]"
-                                    note-file
-                                    (file-name-nondirectory note-file)))
-                          "\n"))
-          (setq inserted t))))
+      (save-restriction
+        (widen)
+        (let (end)
+          (save-excursion
+            (my/workflow-work-log-heading time)
+            (setq end (save-excursion (org-end-of-subtree t)))
+            (when (and journal-exists
+                       deduplicate-start
+                       (eq kind 'start)
+                       (re-search-forward
+                        (concat "\\[\\[id:" (regexp-quote (plist-get task :id))
+                                "\\]\\[[^]]+\\]\\] start:")
+                        end t))
+              (setq end nil)))
+          (when end
+            (goto-char end)
+            (unless (bolp)
+              (newline))
+            (let ((note-file (plist-get task :note-file)))
+              (insert (concat (format "- [%s] [[id:%s][%s]] %s: %s"
+                                      (format-time-string "%H:%M" time)
+                                      (plist-get task :id)
+                                      (my/workflow-task-label task)
+                                      (symbol-name kind)
+                                      (string-trim text))
+                              (when note-file
+                                (format " [[file:%s][%s]]"
+                                        note-file
+                                        (file-name-nondirectory note-file)))
+                              "\n"))
+              (setq inserted t))))))
     (list :buffer buffer :inserted inserted)))
 
 (defun my/workflow-prepare-task-binding (task root)
@@ -1032,8 +1020,9 @@ place so an interrupted post-save tab commit can be retried safely."
   (let ((note-file (plist-get task :note-file)))
     (if note-file
         (find-file note-file)
-      (pop-to-buffer (find-file-noselect (plist-get task :file)))
-      (goto-char (plist-get task :position))
+      (let ((position (plist-get task :position)))
+        (pop-to-buffer (marker-buffer position))
+        (goto-char position))
       (org-back-to-heading t)
       (org-fold-show-entry))))
 
@@ -1168,20 +1157,18 @@ switching tabs or mutating task state automatically."
   (let* ((note-file (my/workflow-valid-note-file note-file))
          (task (my/workflow-current-task)))
     (my/workflow-task-set-property task "NOTE_FILE" note-file)
-    (my/workflow-save-buffer (find-file-noselect (plist-get task :file)))
+    (my/workflow-save-buffer (marker-buffer (plist-get task :position)))
     (my/work-open)))
 
 (defun my/work-set-state (state)
   "Set the active task's local Org TODO STATE explicitly."
   (interactive
    (list (completing-read "TODO state: " org-todo-keywords-1 nil t)))
-  (let ((task (my/workflow-current-task)))
-    (with-current-buffer (find-file-noselect (plist-get task :file))
-      (save-excursion
-        (goto-char (plist-get task :position))
-        (org-back-to-heading t)
-        (org-todo state))
-      (my/workflow-save-buffer (current-buffer)))))
+  (let* ((task (my/workflow-current-task))
+         (position (plist-get task :position)))
+    (org-with-point-at position
+      (org-todo state))
+    (my/workflow-save-buffer (marker-buffer position))))
 
 (defun my/work-project-log (text)
   "Append reviewed project-level TEXT to the active task's dated project Log."
@@ -1210,17 +1197,15 @@ switching tabs or mutating task state automatically."
   "Move a completed or canceled active task into its project's Archive branch."
   (interactive)
   (let* ((task (my/workflow-current-task))
-         (buffer (find-file-noselect (plist-get task :file)))
-         (schema (my/workflow-project-schema buffer)))
-    (with-current-buffer buffer
-      (save-excursion
-        (goto-char (plist-get task :position))
-        (org-back-to-heading t)
-        (unless (org-entry-is-done-p)
-          (user-error "Only completed or canceled tasks may be archived"))
+         (position (plist-get task :position))
+         (buffer (marker-buffer position)))
+    (org-with-point-at position
+      (unless (org-entry-is-done-p)
+        (user-error "Only completed or canceled tasks may be archived"))
+      (let* ((schema (my/workflow-project-schema buffer))
+             (archive (copy-marker (plist-get schema :archive))))
         (org-cut-subtree)
-        (setq schema (my/workflow-project-schema buffer))
-        (goto-char (plist-get schema :archive))
+        (goto-char archive)
         (org-end-of-subtree t)
         (newline)
         (org-paste-subtree 4)))

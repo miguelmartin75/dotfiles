@@ -114,7 +114,7 @@ provides each effective file. New files require an explicit destination:
 - `--layer platform`: the platform config, requiring `--profile`.
 - `--layer host`: the host config, requiring `--host`.
 
-For example, `./run.py pull --os macos --layer os --path .zshrc` updates the
+For example, `./run.py pull --os macos --layer os --path .zprofile` updates the
 macOS file. Earlier destinations hidden by a later supplying layer are rejected.
 The old `profile` destination is removed. `platform` now means the selected
 environment; use `os` for exact OS files.
