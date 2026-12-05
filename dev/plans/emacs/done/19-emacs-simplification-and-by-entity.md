@@ -9,6 +9,12 @@ Current classification is `done`.
   [de58f1c](https://github.com/miguelmartin75/dotfiles/commit/de58f1c74c44744e5eb8bcddf2c5420fd2d90026).
   The integrated checks and final correctness review validated this revision.
   The plan completion commit records the validation and is documentation only.
+- The automatic Eglot startup follow-up is in
+  [24adac1](https://github.com/miguelmartin75/dotfiles/commit/24adac1661be939d6bdfe171fff014f1497ca20a).
+  Batch validation against that revision covered a file visit through the
+  command loop, installed and missing servers, alternatives, project reuse,
+  reload, and live loopback TRAMP discovery. The follow-up review found no
+  P0 through P2 issues. This plan update records validation only.
 - Phase 1 fresh-profile startup installed all direct dependencies and the
   Ghostel native module. The pinned source files loaded with competing archive
   and built-in copies present. Startup and reload preserved the init bytes.
@@ -63,6 +69,14 @@ Current classification is `done`.
   graphical frames remain unverified. The live profile's term-sessions
   checkout is `13019c4`. Startup reports its mismatch with the declared
   `0815dbe` pin. Disposable profiles used the pin.
+
+## Automatic Eglot startup follow-up
+
+Automatic startup is restored in the configured source modes. Eglot checks
+the server on the project host after local variables have been applied. If the
+server is absent, the buffer opens without an Eglot prompt or startup warning.
+`SPC c l` remains available for manual connections. Batch checks with a real
+`ty` server and a disposable TRAMP host passed for both availability cases.
 
 ## Complete target outline
 
