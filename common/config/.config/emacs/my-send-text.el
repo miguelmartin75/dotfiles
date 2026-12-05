@@ -7,7 +7,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'my-workflow)
+(require 'my-projects)
 (require 'project)
 (require 'subr-x)
 
@@ -64,9 +64,53 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
 
 (defun my/cwd-terminal-directory ()
   "Return the project root or current buffer directory for a terminal."
-  (my/workspace-normalize-root
-   (or (and buffer-file-name (file-name-directory buffer-file-name))
-       default-directory)))
+  (if (my/project-context t)
+      (my/project-require-worktree)
+    (let* ((directory (or (and buffer-file-name (file-name-directory buffer-file-name))
+                          default-directory))
+           (project (project-current nil directory)))
+      (if project (project-root project) directory))))
+
+(defun my/project-terminal ()
+  "Open the native project Ghostel for the selected worktree."
+  (interactive)
+  (let ((default-directory (my/project-command-directory)))
+    (call-interactively #'ghostel-project)))
+
+(defun my/project-zmx ()
+  "Select a zmx session, starting new shells in the selected worktree."
+  (interactive)
+  (let ((default-directory (my/project-command-directory)))
+    (call-interactively #'term-sessions-open)))
+
+(defcustom my/project-index-directory "~/projects/"
+  "Initial directory of the shared projects-index shell."
+  :type 'directory
+  :group 'project)
+
+(defun my/project-index-terminal ()
+  "Show the shared projects-index shell in this pane and return its buffer."
+  (interactive)
+  (condition-case err
+      (let ((directory (file-name-as-directory (expand-file-name my/project-index-directory)))
+            (display-buffer-overriding-action '(display-buffer-same-window)))
+        (make-directory directory t)
+        (get-buffer (term-sessions-open-with-frontend
+                     (list :name "projects-index" :directory directory)
+                     nil 'ghostel t)))
+    (error
+     (message "Project index terminal unavailable: %s" (error-message-string err))
+     (switch-to-buffer (get-scratch-buffer-create)))))
+
+(defun my/project-agent ()
+  "Launch or focus Codex in the selected checkout or current project."
+  (interactive)
+  (let* ((directory (my/cwd-terminal-directory))
+         (name (format "codex-%s" (substring (secure-hash 'sha1 directory) 0 12)))
+         (target (list :type 'zmx :name name :directory directory)))
+    (term-sessions-open-with-frontend target "codex" 'ghostel t)
+    (my/send-text-save-last-target target)
+    (my/ghostel-enter-terminal-input)))
 
 (defun my/cwd-terminal-workspace-label ()
   "Return the current tab name in a form safe for terminal names."
@@ -234,11 +278,11 @@ a target descriptor and returns non-nil when its backing terminal is live."
               (entry
                (if (string= selection "existing session")
                    (my/read-zmx-session-entry "zmx session: " t)
-                 (let ((name (read-string "New zmx session name: ")))
+                 (let ((name (read-string "New zmx session name: "))
+                       (directory (my/project-command-directory)))
                    (list :name name
-                         :directory source-directory
-                         :cwd (or (file-remote-p source-directory 'localname)
-                                  source-directory))))))
+                         :directory directory
+                         :cwd (or (file-remote-p directory 'localname) directory))))))
          (when (string-empty-p (plist-get entry :name))
            (user-error "zmx session name cannot be empty"))
          (when (string= selection "create new")
@@ -311,7 +355,7 @@ a target descriptor and returns non-nil when its backing terminal is live."
            (if (string= selection "create new")
                (let ((name (read-string "Ghostty buffer name (optional): "))
                      buffer)
-                 (let ((default-directory source-directory))
+                 (let ((default-directory (my/project-command-directory)))
                    (setq buffer
                          (ghostel-create name my/right-split-action)))
                  (setq target (list :type 'ghostel
@@ -425,10 +469,10 @@ suitable interpreter.  No results are written back to the Markdown file."
 NAME remains explicit, DIRECTORY defaults to `default-directory', and
 DISPLAY-ACTION defaults to `my/right-split-action'."
   (interactive
-   (let ((directory default-directory))
+   (let ((directory (my/project-command-directory)))
      (list (read-string "Ghostel buffer name (optional): ") directory)))
   (unless directory
-    (setq directory default-directory))
+    (setq directory (my/project-command-directory)))
   (unless display-action
     (setq display-action my/right-split-action))
   (require 'ghostel)
@@ -436,6 +480,7 @@ DISPLAY-ACTION defaults to `my/right-split-action'."
          (buffer
           (ghostel-create name display-action))
          (target (list :type 'ghostel
+                       :directory directory
                        :buffer buffer
                        :process (get-buffer-process buffer))))
     (unless (my/ghostel-target-live-p target)
@@ -448,7 +493,7 @@ DISPLAY-ACTION defaults to `my/right-split-action'."
 COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
 `my/right-split-action'."
   (interactive
-   (let* ((directory default-directory)
+   (let* ((directory (my/project-command-directory))
           (default-directory directory)
           (entry (progn
                    (require 'term-sessions-list)
@@ -481,7 +526,7 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
 
 (defun my/create-zmx-terminal-in-split (display-action)
   "Create a fresh persistent zmx terminal using DISPLAY-ACTION."
-  (let* ((directory default-directory)
+  (let* ((directory (my/project-command-directory))
          (directory-name
           (file-name-nondirectory
            (directory-file-name (expand-file-name directory))))

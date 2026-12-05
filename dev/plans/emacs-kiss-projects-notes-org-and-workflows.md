@@ -1,6 +1,7 @@
 # KISS Emacs projects, notes, tasks, and workflows
 
-Status: proposed; implementation has not started.
+All three phases are implemented. The final ripgrep correction passed focused
+validation. The review loop ended before a fresh review of that correction.
 
 ## Objective and scope
 
@@ -862,9 +863,144 @@ Existing general notes remain accessible through their retained commands.
 
 ## Implementation steps
 
-All phases are pending. This is a plan; do not execute it merely because the
-document exists. Implement only after user authorization. Keep intermediate work
-local and use disposable project roots for checks. Do not add test files.
+Phases 1, 2 and 3 are integrated. The stock backend, scoped association,
+tab context, Git branch/worktree lifecycle, file moves and recovery, deletion
+guards, legacy reset, note/task operations, capture, and agenda have passed
+disposable fixture checks. Interactive Emacs 31.1 checks covered shared zmx
+reuse and text delivery, private/shared Roam lookup (including new shared
+capture), Evil capture finalize/abort, and normal/visual project prefixes.
+Native and Ivy Collect checks verified marks-only dispatch. The first combined
+review identified three scope/ownership defects and one missing aggregate
+preview. Scoped roots now reject overlap across archives, registered checkouts
+must match their actual Git common directory before mutation, the buffer picker
+omits invalid notes roots, and read-many previews also cover one marked item.
+The foundation, failure and lifecycle fixtures pass after these corrections.
+An isolated clean Emacs reproduces the installed Magit/Magit-Section version
+mismatch when rendering status. The selected-worktree adapter and Magit-mode
+keys were verified separately. Live Org checks passed for scoped search,
+single and bulk state changes, per-task log notes, and canceling a later item.
+The second review found case-only destination collisions, stale Git checkouts
+on navigation, and interrupted move recovery. The corrected checks passed on
+the local case-insensitive filesystem and with interrupted Git repair.
+The third review found three more cases: orphan notes without an overview,
+scaffolding failure on a later bulk remember target, and a stale visiting
+buffer overwriting a synced note. Disposable fixtures verified orphan
+resolution, preflight of the complete set, and refusal to move stale buffers.
+The foundation and lifecycle fixtures passed again after these changes.
+The fourth review found that Git omitted ignored files from the deletion
+preflight. Code deletion and reset now refuse ignored files as well. An
+ignored `.env` fixture verified refusal and the lifecycle checks still pass.
+The fifth review extended that check to initialized submodules, where Git's
+outer status omits ignored files. An initialized submodule with an ignored
+file blocked deletion, and the same clean checkout passed. A separate Git
+fixture verified that checkout paths ending in a space survive path parsing.
+The sixth review reproduced edits hidden by Git index flags. Deletion checks
+such files in a temporary copy of the index. Clean flagged files passed,
+modified ones blocked deletion, and the original flags remained intact in an
+initialized submodule for both assume-unchanged and skip-worktree.
+The seventh review found that reset could offer orphan notes with a symlinked
+overview and Open could offer an invalid registered checkout. Disposable
+fixtures verified that reset excludes the alias and opening a project whose
+only checkout is stale falls back to its overview.
+The eighth review found that case aliases could duplicate one stock project
+and leave its membership stale after rename. The correction uses the actual
+directory spelling and file identity. A two-alias rename fixture passed.
+Direct reset also now lists only verified code containers and ordinary orphan
+overviews. A malformed bare directory was excluded from a mixed selection.
+The ninth reviewer identified case aliases in the scope root itself and
+home-directory expansion of literal names beginning with a tilde. Both were
+reproduced and corrected. Fixtures verified tab resolution, path rebasing
+and detection of changed tracked content below a literal tilde directory.
+That review ended before its final assessment. The tenth reviewer found a
+redundant case-sensitive containment check for registered worktrees. A real
+case-aliased checkout passed after the correction. An Org fixture also
+confirmed the need to compare visiting overview files by file identity.
+The eleventh review found that forgetting a single managed project could
+leave a second stock entry with different capitalization. The preview and
+forget operation now cover each exact stored spelling of the selected
+container. Both disappeared in the fixture, and the index checks passed.
+
+The twelfth review found a managed code container could bring legacy notes
+into managed reset. The selector now omits that pair and marked reset
+rejects it before confirmation. Whole-note refile also excludes private
+imports and resolves literal tilde names inside the selected store. A
+disposable fixture verified both entry points and the refile destination.
+The foundation, failure, lifecycle, and task-state checks passed again.
+
+The thirteenth review found that a file in a nested registered worktree
+could resolve to its outer checkout. Context and counterpart lookup now
+prefer the deepest enclosing registered checkout. A nested Git fixture
+verified both behaviors and the foundation fixture passed again. The review
+also found the ripgrep menu ignored its directory choice in managed tabs.
+An isolated profile verified the menu's directory and project settings
+and the direct selected-worktree search.
+
+The fourteenth review reproduced a stale nested registration masking a live
+outer checkout. Context and counterpart lookup now share the deepest live
+checkout check. The same fixture verified both paths with a live inner
+worktree and again after its directory became ordinary outer-checkout content.
+The foundation and failure fixtures passed and byte compilation was clean.
+
+The fifteenth review found that general note refile could follow a managed
+notes symlink into the other store. Both store directions now reject that
+destination before mutation. The review also found that a stale selected
+checkout blocked code commands from notes. A Git fixture replaced it with
+an unrelated repository and verified the picker offered only the two live
+checkouts and resumed in the chosen one.
+
+The sixteenth review reproduced an ordinary checkout containing a separate
+bare repository at `.bare`. Lifecycle preflight now rejects the ambiguous
+layout before either repository can mask the other's changes. Disposable
+checks passed for this refusal and for the ordinary legacy checkout lifecycle.
+A separate selector check confirmed that private imports stay outside legacy
+reset even when the imported folder has a top-level index.org.
+
+The seventeenth review reproduced a private legacy selector listing shared
+notes through overlapping configured roots. Legacy reset now checks scope
+separation before listing folders. A symlinked-roots fixture verified the
+refusal and the ordinary legacy lifecycle passed. The task agenda key now
+calls the same advised Org command directly as the general agenda key.
+
+The eighteenth review found managed reset could list orphan names from
+another scope before rejecting overlapping roots. Both reset selectors now
+reject overlap before discovery, and restore validates the active destination
+scope. It also found that a committed file-picker selection left the old tab
+context until another project command ran. A two-project Git fixture now
+retains the selected file's project and checkout after switching to scratch.
+
+The nineteenth review found that recursive file discovery still chose the
+notes store's Git root from a managed notes pane. The direct and menu
+project actions now share the selected-worktree path. Disposable checks
+covered both commands, explicit directory scope and the unmanaged fallback.
+
+The twentieth review reproduced a stock Git checkout with an unrelated
+`.bare/` directory losing its unmanaged fallback. Context resolution now
+uses the project backend's repository check. A disposable checkout retained
+the stock VC backend and command directory, and the foundation check passed.
+
+The twenty-first review found Ivy's in-session project-root shortcut still
+resolved the notes store's Git project. It now resolves the launching buffer's
+managed checkout. A live Ivy fixture used C-c p from directory mode, selected
+a checkout in the nested prompt and verified fzf restarted in that checkout.
+
+The twenty-second review reproduced a committed ripgrep match opening
+another project's file without retaining its checkout in the tab. Both
+Ivy and Consult now resolve context after accepting a match. A real Git
+fixture verified both result handlers.
+
+Physical source lines include blanks and comments.
+
+| File | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| `init.el` | 2,309 | 2,569 | +260 |
+| `my-file-picker.el` | 712 | 718 | +6 |
+| `my-search.el` | 742 | 764 | +22 |
+| `my-send-text.el` | 745 | 790 | +45 |
+| `my-projects.el` | 0 | 1,998 | +1,998 |
+| `my-window-layouts.el` | 783 | 0 | -783 |
+| `my-workflow.el` | 1,409 | 0 | -1,409 |
+| `my-workspace-state.el` | 196 | 0 | -196 |
+| **Total** | **6,896** | **6,839** | **-57** |
 
 ### Phase 1: Integrate stock project index, conventional paths, and tab context
 

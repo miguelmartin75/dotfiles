@@ -1,5 +1,6 @@
 ;;; my-search.el --- Stack-aware search commands -*- lexical-binding: t; -*-
 
+(require 'my-projects)
 (require 'cl-lib)
 (require 'compile)
 (require 'grep)
@@ -242,20 +243,32 @@
 (defun my/select-context-buffer ()
   "Select an open buffer in the current project or current directory."
   (interactive)
-  (let* ((project (project-current))
+  (let* ((container (my/project-context t))
+         (project (unless container (project-current)))
          (directory (expand-file-name default-directory))
          (buffers
-          (if project
-              (project-buffers project)
-            (seq-filter
-             (lambda (buffer)
-               (equal directory
-                      (expand-file-name
-                       (buffer-local-value 'default-directory buffer))))
-             (buffer-list))))
+          (cond
+           (container
+            (let ((notes (ignore-error user-error (my/project-valid-notes container))))
+              (seq-filter
+               (lambda (buffer)
+                 (let ((path (or (buffer-file-name buffer)
+                                 (buffer-local-value 'default-directory buffer))))
+                   (and path (not (file-remote-p path))
+                        (or (file-in-directory-p path container)
+                            (and notes (file-in-directory-p path notes))
+                            (member path (list container notes))))))
+               (buffer-list))))
+           (project (project-buffers project))
+           (t (seq-filter
+               (lambda (buffer)
+                 (equal directory
+                        (expand-file-name
+                         (buffer-local-value 'default-directory buffer))))
+               (buffer-list)))))
          (selected
           (completing-read
-           (if project "Project buffer: " "Directory buffer: ")
+           (if (or container project) "Project buffer: " "Directory buffer: ")
            (mapcar #'buffer-name buffers)
            nil t)))
     (switch-to-buffer selected)))
@@ -341,7 +354,10 @@
         (consult-async-split-style nil)
         (consult-ripgrep-args
          (my/search-consult-ripgrep-arguments args initial)))
-    (consult-ripgrep root initial)))
+    (let ((match (consult-ripgrep root initial)))
+      (when (and match buffer-file-name)
+        (my/project-context t))
+      match)))
 
 (defun my/search-rg-current-generation-p (session generation)
   "Return non-nil when SESSION still owns GENERATION."
@@ -542,6 +558,7 @@
     (unless candidate
       (user-error "No ripgrep match is selected"))
     (find-file (my/search-rg-candidate-file candidate))
+    (my/project-context t)
     (goto-char (point-min))
     (forward-line (1- (my/search-rg-candidate-line candidate)))
     (move-to-column (1- (my/search-rg-candidate-column candidate)))
@@ -649,7 +666,12 @@ INITIAL is passed as one literal process argument to the repository-owned Ivy
 reader.  The native Consult route receives the same initial prompt text."
   (interactive)
   (let* ((args (transient-args 'my/search-ripgrep-menu))
-         (root (my/search-root args)))
+         (root (cond
+                ((and (eq transient-current-command 'my/search-ripgrep-menu)
+                      (equal (my/search-argument "--root=" args "project") "directory"))
+                 default-directory)
+                ((my/project-context t) (my/project-require-worktree))
+                (t (my/search-root args)))))
     (if (or (eq my/completion-stack 'native-consult)
             (file-remote-p root))
         (let ((function #'my/search-consult-ripgrep))

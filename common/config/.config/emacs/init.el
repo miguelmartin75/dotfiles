@@ -79,10 +79,8 @@
                   "my-completion-stack.el"
                   "my-search.el"
                   "my-org-datetree.el"
-                  "my-workflow.el"
-                  "my-send-text.el"
-                  "my-window-layouts.el"
-                  "my-workspace-state.el"))
+                  "my-projects.el"
+                  "my-send-text.el"))
     (load (expand-file-name file my/config-directory) nil nil t))
   (load config-path nil nil t))
 
@@ -271,8 +269,7 @@
 (use-package tab-bar
   :config
   (setopt tab-bar-select-tab-modifiers '(super)
-        tab-bar-tab-hints t
-        tab-bar-new-tab-choice "*scratch*"))
+          tab-bar-tab-hints t))
 
 (defvar my/default-font-size 13.5)
 
@@ -451,6 +448,8 @@
 
 (setq consult-async-split-style nil)
 
+(require 'my-projects
+         (expand-file-name "my-projects.el" my/config-directory))
 (require 'my-completion-stack
          (expand-file-name "my-completion-stack.el" my/config-directory))
 
@@ -1472,8 +1471,272 @@ When UP is non-nil, swap with the preceding paragraph."
               (org-insert-item checkbox))))
       (call-interactively #'org-return))))
 
-(require 'my-workflow
-         (expand-file-name "my-workflow.el" my/config-directory))
+(defcustom my/work-shared-directory
+  (expand-file-name "~/morg/shared/")
+  "Shared personal Org and Markdown store."
+  :type 'directory)
+
+(defcustom my/work-private-directory
+  (expand-file-name "~/morg/private/")
+  "Private Org and Markdown store."
+  :type 'directory)
+
+(defcustom my/workflow-life-file
+  (expand-file-name "notes/irl/life.org" my/work-shared-directory)
+  "Optional non-work Org file included in the agenda when it exists."
+  :type 'file)
+
+(defun my/work-store-directory (store)
+  "Return STORE's note directory, accepting only shared or private."
+  (pcase store
+    ("shared" my/work-shared-directory)
+    ("private" my/work-private-directory)
+    (_ (user-error "Unknown note store: %s" store))))
+
+(defun my/work-store-read ()
+  "Choose the store for an explicit cross-store command."
+  (completing-read "Store: " '("shared" "private") nil t nil nil "shared"))
+
+(defun my/work-store-for-file (file)
+  "Return the general note store owning FILE."
+  (when (and file (not (file-remote-p file)))
+    (seq-find (lambda (store)
+                (file-in-directory-p file (my/work-store-directory store)))
+              '("shared" "private"))))
+
+(defun my/workflow-current-store ()
+  "Use the private store for a private file or private managed context."
+  (let ((container (my/project-context t)))
+    (if (or (equal (my/work-store-for-file buffer-file-name) "private")
+            (and container (equal (car (my/project-paths container)) "private")))
+        "private"
+      "shared")))
+
+(defun my/workflow-journal-file (&optional store time)
+  "Return STORE's annual journal for TIME, defaulting to the current context."
+  (expand-file-name
+   (format-time-string "logs/%Y/journal.org" time)
+   (my/work-store-directory (or store (my/workflow-current-store)))))
+
+(defun my/workflow-journal-capture-file ()
+  "Return the context's annual journal, creating its parent directory."
+  (let ((file (my/workflow-journal-file)))
+    (make-directory (file-name-directory file) t)
+    file))
+
+(defun my/workflow-reflections-capture-file ()
+  "Return the context's annual reflections file, creating its directory."
+  (let ((file (expand-file-name
+               (format-time-string "logs/%Y/reflections.org")
+               (my/work-store-directory (my/workflow-current-store)))))
+    (make-directory (file-name-directory file) t)
+    file))
+
+(defun my/workflow-life-capture-file ()
+  "Return the life capture file, creating its required headings when absent.
+
+Existing files are preserved.  Unsaved visiting buffers and creation failures
+stop capture before an existing destination can be overwritten."
+  (unless (file-exists-p my/workflow-life-file)
+    (let ((buffer (get-file-buffer my/workflow-life-file)))
+      (when (and buffer (buffer-modified-p buffer))
+        (user-error "Life capture file has unsaved contents"))
+      (make-directory (file-name-directory my/workflow-life-file) t)
+      (with-temp-buffer
+        (insert "* Backlog\n** Inbox\n\n"
+                "* Areas\n** Ideas\n** Writing Ideas\n"
+                "** Startup Ideas\n** Research Ideas\n")
+        (write-region (point-min) (point-max) my/workflow-life-file
+                      nil 'silent nil 'excl))
+      (when buffer
+        (with-current-buffer buffer
+          (revert-buffer t t)))))
+  my/workflow-life-file)
+
+(defun my/workflow-validate-one-line (text description)
+  "Return TEXT trimmed when it is a nonempty single line for DESCRIPTION."
+  (unless (and (stringp text)
+               (not (string-empty-p (string-trim text)))
+               (not (string-match-p "[\r\n]" text)))
+    (user-error "%s must be one nonempty line" description))
+  (string-trim text))
+
+(defun my/workflow-validate-project-key (project-key)
+  "Return PROJECT-KEY when it is a safe single path component.
+
+Signal `user-error' before composing any project storage path otherwise."
+  (let ((project-key (my/workflow-validate-one-line project-key "Project key")))
+    (unless (and
+               (not (file-name-absolute-p project-key))
+               (not (string-prefix-p "~" project-key))
+               (not (member project-key '("." "..")))
+               (not (string-match-p "[\\\\/]" project-key)))
+      (user-error "Project key must be one nonempty directory component"))
+    project-key))
+
+(with-eval-after-load 'org-roam
+  (cl-defmethod org-roam-node-slug :around ((node org-roam-node))
+    (replace-regexp-in-string "_" "-" (cl-call-next-method))))
+
+(defun my/work-roam-select-store (store)
+  "Activate STORE's separately scoped Org-roam directory and database.
+
+Private indexing is limited to projects because the private store also
+contains legacy imports.  An unfinished capture must be finalized first."
+  (require 'org-roam)
+  (let ((directory (if (equal store "private")
+                       (expand-file-name "projects/" (my/work-store-directory store))
+                     (my/work-store-directory store)))
+        (database (expand-file-name (format "org-roam-%s.db" store)
+                                    user-emacs-directory))
+        (exclusions (if (equal store "private")
+                        (list org-attach-id-dir "\\`imported/")
+                      (list org-attach-id-dir))))
+    (unless (file-directory-p directory)
+      (user-error "Note store directory does not exist: %s" directory))
+    (unless (and (equal org-roam-directory directory)
+                 (equal org-roam-db-location database)
+                 (equal org-roam-file-exclude-regexp exclusions))
+      (when (seq-some (lambda (buffer)
+                       (buffer-local-value 'org-capture-mode buffer))
+                     (buffer-list))
+        (user-error "Finish the active Org capture before switching note stores"))
+      (when org-roam-db-autosync-mode
+        (org-roam-db-autosync-mode -1))
+      (setq org-roam-directory directory
+            org-roam-db-location database
+            org-roam-file-exclude-regexp exclusions))
+    (if org-roam-db-autosync-mode
+        (org-roam-db-sync)
+      (org-roam-db-autosync-mode 1))))
+
+(defun my/work-roam-update-current-file ()
+  "Update a saved note only in the currently selected Org-roam store."
+  (when (and (bound-and-true-p org-roam-db-autosync-mode)
+             (buffer-file-name)
+             (org-roam-file-p (buffer-file-name)))
+    (org-roam-db-update-file)))
+
+(add-hook 'org-mode-hook
+          (lambda ()
+            (add-hook 'after-save-hook #'my/work-roam-update-current-file nil t)))
+
+(defun my/work-roam-find-shared ()
+  "Find a shared Org-roam node, capturing new titles into the shared inbox."
+  (interactive)
+  (my/work-roam-select-store "shared")
+  (let ((node (org-roam-node-read)))
+    (if (org-roam-node-file node)
+        (org-roam-node-visit node current-prefix-arg)
+      (my/work-roam-capture-note (org-roam-node-title node)
+                                (expand-file-name "inbox/" my/work-shared-directory)))))
+
+(defun my/work-roam-find-select-store ()
+  "Choose a store and find one of its Org-roam notes."
+  (interactive)
+  (let ((store (my/work-store-read)))
+    (if (equal store "shared")
+        (my/work-roam-find-shared)
+      (my/work-roam-select-store store)
+      (org-roam-node-visit (org-roam-node-read nil nil nil t) current-prefix-arg))))
+
+(defun my/work-roam-insert ()
+  "Insert a node link from the current note store."
+  (interactive)
+  (let ((store (my/workflow-current-store)))
+    (my/work-roam-select-store store)
+    (if (equal store "shared")
+        (org-roam-node-insert)
+      (let ((node (org-roam-node-read nil nil nil t)))
+        (org-insert-link nil (concat "id:" (org-roam-node-id node))
+                         (org-roam-node-title node))))))
+
+(defun my/work-roam-capture-note (title directory)
+  "Capture TITLE as a new semantic filename in the active store's DIRECTORY.
+
+Existing files and unsaved buffers at the destination are never reused."
+  (let* ((title (my/workflow-validate-one-line title "Note title"))
+         (node (org-roam-node-create :title title))
+         (slug (my/workflow-validate-project-key (org-roam-node-slug node)))
+         (file (expand-file-name (concat slug ".org") directory))
+         (buffer (get-file-buffer file)))
+    (when (or (file-exists-p file) (file-symlink-p file)
+              (and buffer (buffer-modified-p buffer)))
+      (user-error "Note destination already exists: %s" file))
+    (make-directory directory t)
+    (org-roam-capture-
+     :node node
+     :templates `(("n" "note" plain "%?"
+                   :target (file+head ,(file-relative-name file org-roam-directory)
+                                      "#+title: ${title}\n")
+                   :unnarrowed t))
+     :props '(:finalize find-file))))
+
+(defun my/work-inbox-note-create ()
+  "Create a shared inbox note without a timestamp in its filename."
+  (interactive)
+  (let ((title (read-string "Note title: ")))
+    (my/work-roam-select-store "shared")
+    (my/work-roam-capture-note title (expand-file-name "inbox/" my/work-shared-directory))))
+
+(defun my/work-note-refile ()
+  "Move the current Org note to a category or project while preserving IDs.
+
+Require a saved, ordinary Org file and reject destination collisions."
+  (interactive)
+  (let* ((source (buffer-file-name))
+         (source-store (my/work-store-for-file source)))
+    (unless (and (derived-mode-p 'org-mode) source-store
+                 (file-regular-p source) (not (file-symlink-p source)))
+      (user-error "Visit an ordinary Org note in a note store first"))
+    (when (member (file-name-nondirectory source) '("index.org" "project.org"))
+      (user-error "Move descriptive notes, not managed project indexes"))
+    (when (buffer-modified-p)
+      (user-error "Save the note before moving it"))
+    (let* ((store (my/work-store-read))
+           (kind (if (equal store "private") "project"
+                   (completing-read "Destination type: " '("project" "category") nil t)))
+           (directory
+            (if (equal kind "project")
+                (let* ((root (expand-file-name "projects/" (my/work-store-directory store)))
+                       (projects (seq-filter
+                                  (lambda (name)
+                                    (and (file-directory-p (expand-file-name (concat "./" name) root))
+                                         (not (and (equal store "private") (equal name "imported")))))
+                                  (directory-files root nil directory-files-no-dot-files-regexp)))
+                       (project (expand-file-name
+                                 (concat "./" (completing-read "Project: " projects nil t)) root)))
+                  (my/project-check-directory project)
+                  (unless (my/project-path-under-p project (my/work-store-directory store))
+                    (user-error "Project is outside the selected note store: %s" project))
+                  (if (file-exists-p (expand-file-name "project.org" project))
+                      (let ((notes (expand-file-name "notes" project)))
+                        (when (my/project-path-exists-p notes)
+                          (my/project-check-directory notes))
+                        notes)
+                    project))
+              (let* ((root (expand-file-name "notes/" my/work-shared-directory))
+                     (choices (when (file-directory-p root)
+                                (seq-filter
+                                 (lambda (name) (file-directory-p (expand-file-name name root)))
+                                 (directory-files root nil directory-files-no-dot-files-regexp))))
+                     (category (my/workflow-validate-project-key
+                                (completing-read "Category: " choices nil nil))))
+                (expand-file-name (file-name-as-directory category) root))))
+           (destination (expand-file-name (file-name-nondirectory source) directory))
+           (buffer (get-file-buffer destination)))
+      (when (or (file-exists-p destination) (file-symlink-p destination)
+                (and buffer (buffer-modified-p buffer)))
+        (user-error "Note destination already exists: %s" destination))
+      (make-directory directory t)
+      (my/work-roam-select-store source-store)
+      (rename-file source destination nil)
+      (set-visited-file-name destination t)
+      (org-roam-db-sync)
+      (unless (equal source-store store)
+        (my/work-roam-select-store store))
+      (org-id-update-id-locations (list destination) t)
+      (message "Moved note to %s" destination))))
 
 (use-package org
     :config
@@ -1508,8 +1771,8 @@ When UP is non-nil, swap with the preceding paragraph."
 	   "* %T %? :log:" :empty-lines 1)
 	  ("t" "Add Task" entry (file+datetree my/workflow-journal-capture-file)
 	   "* TODO %? \n:LOGBOOK:\n- State \"TODO\" from  %U\n:END:" :empty-lines 1)
-	  ("T" "Add Work Task" entry (function my/work-capture-target)
-	   "* TODO %?\n:PROPERTIES:\n:ID: %(org-id-new)\n:END:" :empty-lines 1)
+	  ("T" "Add Project Task" entry (function my/project-task-capture-target)
+	   "* TODO %?" :empty-lines 1)
 	  ("j" "Journal Entry" entry (file+datetree my/workflow-journal-capture-file)
 	   "* %t :journal:\n%?" :empty-lines 1)
 
@@ -1660,7 +1923,6 @@ When UP is non-nil, swap with the preceding paragraph."
 
 (require 'my-org-datetree
          (expand-file-name "my-org-datetree.el" my/config-directory))
-(my/workflow-refresh-agenda)
 (when (and (not noninteractive)
            (not (daemonp))
            (not (server-running-p server-name)))
@@ -1753,7 +2015,7 @@ When UP is non-nil, swap with the preceding paragraph."
   (dolist (map (list ghostel-semi-char-mode-map ghostel-char-mode-map))
     (keymap-set map "s-j" #'my/open-cwd-terminal)
     (keymap-set map "s-J" #'my/open-project-ghostel)
-    (keymap-set map "s-a" #'my/work-codex-and-select-agent))
+    (keymap-set map "s-a" #'my/project-agent))
   (evil-define-key 'insert evil-ghostel-mode-map
     (kbd "s-<escape>") #'my/ghostel-enter-emacs-mode
     (kbd "s-:") #'my/ghostel-enter-emacs-mode
@@ -1794,11 +2056,13 @@ When UP is non-nil, swap with the preceding paragraph."
 
 (require 'my-send-text
          (expand-file-name "my-send-text.el" my/config-directory))
-(require 'my-window-layouts
-         (expand-file-name "my-window-layouts.el" my/config-directory))
-(require 'my-workspace-state
-         (expand-file-name "my-workspace-state.el" my/config-directory))
-(my/workspace-state-initialize)
+(setopt tab-bar-new-tab-choice #'my/project-index-terminal)
+(defun my/project-magit-status ()
+  "Open Magit for this tab's checkout, preserving ordinary Magit prompting elsewhere."
+  (interactive)
+  (if (my/project-context t)
+      (magit-status (my/project-require-worktree))
+    (call-interactively #'magit-status)))
 
 (defvar my/project-commands nil
   "Project-local alist of task labels and shell commands.
@@ -1898,7 +2162,7 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
 (global-set-key (kbd "s-s") #'save-buffer)
 (global-set-key (kbd "s-j") #'my/open-cwd-terminal)
 (global-set-key (kbd "s-J") #'my/open-project-ghostel)
-(global-set-key (kbd "s-a") #'my/work-codex-and-select-agent)
+(global-set-key (kbd "s-a") #'my/project-agent)
 (global-set-key (kbd "C-x C-f") #'my/find-file)
 (global-set-key (kbd "C-=") #'my/increase-font-size)
 (global-set-key (kbd "C--") #'my/decrease-font-size)
@@ -1947,7 +2211,7 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
 
 (setq my/leader-map (make-sparse-keymap))
 
-(dolist (prefix '("a" "b" "c" "d" "f" "g" "h" "o" "q" "r" "s" "w" "w t"))
+(dolist (prefix '("a" "b" "c" "d" "f" "g" "h" "n" "o" "p" "q" "r" "s" "t" "w" "w t"))
   (keymap-set my/leader-map prefix (make-sparse-keymap)))
 
 (dolist
@@ -1960,9 +2224,39 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
        ("m" . evil-show-marks)
        ("j" . evil-show-jumps)
        ("l" . display-line-numbers-mode)
-       ("t" . org-todo)
+       ("p o" . my/project-open)
+       ("p c" . my/project-create)
+       ("p a" . my/project-remember)
+       ("p u" . my/project-forget)
+       ("p e" . my/project-overview)
+       ("p r" . my/project-rename)
+       ("p d" . my/project-delete-code)
+       ("p D" . my/project-delete-notes)
+       ("p w" . my/project-switch-worktree)
+       ("p b" . my/project-create-branch)
+       ("p i" . my/project-index-terminal)
+       ("p h" . my/project-archive)
+       ("p H" . my/project-browse-archive)
+       ("p x" . my/project-reset)
+       ("n o" . my/project-note-open)
+       ("n c" . my/project-note-create)
+       ("n r" . my/project-note-rename)
+       ("n d" . my/project-note-delete)
+       ("n s" . my/project-note-search)
+       ("n S" . my/project-note-search-all)
+       ("n h" . my/project-note-archive)
+       ("n H" . my/project-note-browse-archive)
+       ("t o" . my/project-task-open)
+       ("t c" . my/project-task-create)
+       ("t r" . my/project-task-rename)
+       ("t e" . my/project-task-open)
+       ("t d" . my/project-task-delete)
+       ("t s" . my/project-task-state)
+       ("t a" . org-agenda)
+       ("t h" . my/project-task-archive)
+       ("t H" . my/project-task-browse-archive)
        ("x" . org-capture)
-       ("n" . my/org-toggle-subtree-narrowing)
+       ("n z" . my/org-toggle-subtree-narrowing)
        ("e" . org-set-effort)
        ("i" . my/work-roam-insert)
        ("Z" . my/write-mode)
@@ -2044,16 +2338,17 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
        ("d f" . flymake-show-buffer-diagnostics)
        ("d l" . flymake-show-project-diagnostics)
        ("d D" . dape)
-       ("g g" . magit-status)
+       ("g g" . my/project-magit-status)
        ("g p" . diff-hl-show-hunk)
        ("g s" . diff-hl-stage-current-hunk)
        ("g r" . diff-hl-revert-hunk)
        ("g a" . my/annotate-current-hunk)
        ("g h" . diff-hl-mode)
        ("g H" . global-diff-hl-mode)
+       ("a a" . my/project-agent)
        ("a s" . gptel-send)
-       ("q p" . ghostel-project)
-       ("q t" . term-sessions-open)
+       ("q p" . my/project-terminal)
+       ("q t" . my/project-zmx)
        ("q l" . term-sessions-list)
        ("q h" . term-sessions-history)
        ("q o" . term-sessions-store-org-link)
@@ -2066,22 +2361,13 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
        ("r v" . my/annotations-show)
        ("o a" . org-agenda)
        ("o c" . org-capture)
-       ("o n" . my/work-roam-find-shared)
        ("o i" . my/work-roam-insert)
        ("o I" . my/work-inbox-note-create)
-       ("o N" . my/work-project-note-create)
        ("o F" . my/work-roam-find-select-store)
        ("o t" . org-set-tags-command)
        ("o r" . org-table-recalculate-buffer-tables)
-       ("o p" . my/work-project-open)
-       ("o S" . my/work-project-create)
-       ("o P" . my/work-project-create-select-store)
-       ("o B" . my/work-project-open-select-store)
        ("o R" . my/work-note-refile)
-       ("o w" . my/work-start)
        ("o v" . markdown-table-wrap-pretty-toggle)
-       ("o l" . my/work-log)
-       ("o u" . my/work-draft-update)
        ("o RET" . org-babel-execute-src-block)
        ("h o" . customize)
        ("h h" . info)
@@ -2092,25 +2378,6 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
        ("h k" . describe-key)
        ("h l" . display-line-numbers-mode)))
   (keymap-set my/leader-map (car binding) (cdr binding)))
-
-(dolist (layout my/window-layouts)
-  (let ((name (car layout))
-        (key (plist-get (cdr layout) :key)))
-    (keymap-set my/leader-map key
-                (lambda ()
-                  (interactive)
-                  (my/layout-apply name current-prefix-arg)))))
-
-(keymap-set my/leader-map "p" #'my/workspace-select)
-(keymap-set my/leader-map "P" #'my/workspace-configuration-select)
-(keymap-set my/leader-map "W" #'my/layout-select)
-(keymap-set my/leader-map "w t r" #'my/workspace-state-restore)
-(keymap-set my/leader-map "w t s" #'my/workspace-state-save)
-(keymap-set my/leader-map "a a" #'my/work-codex)
-(keymap-set my/leader-map "w z"
-            (keymap-lookup
-             my/leader-map
-             (plist-get (cdr (assq 'focus my/window-layouts)) :key)))
 
 (defvar my/editor-window-map nil
   "Window prefix map for Evil Normal and Visual states.")
@@ -2217,6 +2484,15 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
 (evil-define-key 'visual 'global
   (kbd "C-c C-r") #'my/send-region-or-buffer)
 
+(evil-define-key '(normal visual insert) org-mode-map
+  (kbd "C-c C-c") #'org-ctrl-c-ctrl-c
+  (kbd "C-c C-t") #'org-todo
+  (kbd "C-c C-o") #'org-open-at-point)
+(with-eval-after-load 'org-capture
+  (evil-define-key '(normal visual insert) org-capture-mode-map
+    (kbd "C-c C-c") #'org-capture-finalize
+    (kbd "C-c C-k") #'org-capture-kill))
+
 (with-eval-after-load 'which-key
   (which-key-add-keymap-based-replacements
     my/normal-leader-map "a" (cons "ai" my/normal-ai-map))
@@ -2263,19 +2539,10 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
     "q g" "create Ghostel split target"
     "q z" "open/create zmx split target"
     "o" "org"
-    "o p" "open notes project"
-    "o n" "find shared note"
     "o I" "create shared inbox note"
-    "o S" "create shared project"
-    "o N" "create project note (choose store)"
-    "o P" "create project (choose store)"
     "o F" "find note (choose store)"
-    "o B" "open project (choose store)"
     "o R" "move Org note"
-    "o w" "start work"
     "o v" "toggle Markdown table view"
-    "o l" "work log"
-    "o u" "draft work update"
     "r" "review"
     "r v" "view annotations"
     "s" "search"
@@ -2283,8 +2550,9 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
     "s B" "multi-buffer line search options menu"
     "s G" "ripgrep options menu"
     "s W" "ripgrep options menu"
-    "p" "select workspace"
-    "P" "select named workspace"
+    "p" "projects"
+    "n" "notes"
+    "t" "tasks"
     "Z" "zen mode"
     "z" "zen mode no zoom"
     "v" "code mode"
@@ -2298,12 +2566,4 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
     "w K" "decrease height"
     "w L" "increase width"
     "w t" "tabs"
-    "w t r" "restore workspaces"
-    "w t s" "save workspaces"
-    "W" "select layout"
-    "a a" "open coding agent")
-  (dolist (layout my/window-layouts)
-    (which-key-add-keymap-based-replacements
-     my/leader-map
-     (plist-get (cdr layout) :key)
-     (plist-get (cdr layout) :label))))
+    "a a" "open coding agent"))

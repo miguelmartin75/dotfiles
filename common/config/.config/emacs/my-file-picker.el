@@ -1,5 +1,6 @@
 ;;; my-file-picker.el --- Toggle hierarchical and recursive file pickers -*- lexical-binding: t; -*-
 
+(require 'my-projects)
 (require 'cl-lib)
 (require 'dired)
 (require 'files)
@@ -458,17 +459,18 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
 (defun my/file-picker-fzf-project ()
   "Restrict the active fzf session to the current project root."
   (interactive)
-  (let* ((project (project-current t))
-         (session my/file-picker-active-ivy-fzf-session)
-         (root (file-name-as-directory (project-root project)))
-         (args (transient-args 'my/file-picker-fzf-menu))
-         (query (minibuffer-contents-no-properties)))
-    (unless (and session
-                 (my/file-picker-ivy-fzf-session-active session))
+  (let ((session my/file-picker-active-ivy-fzf-session))
+    (unless (and session (my/file-picker-ivy-fzf-session-active session))
       (user-error "No safe fzf file session is active"))
-    (setf (my/file-picker-ivy-fzf-session-root session) root)
-    (setq-local my/file-picker-root root)
-    (my/file-picker-start-fzf-generation session args query)))
+    (let* ((enable-recursive-minibuffers t)
+           (root (with-current-buffer (my/file-picker-ivy-fzf-session-origin-buffer session)
+                   (if (my/project-context t)
+                       (my/project-require-worktree)
+                     (file-name-as-directory (project-root (project-current t)))))))
+      (setf (my/file-picker-ivy-fzf-session-root session) root)
+      (setq-local my/file-picker-root root)
+      (my/file-picker-start-fzf-generation session (transient-args 'my/file-picker-fzf-menu)
+                                            (minibuffer-contents-no-properties)))))
 
 (defun my/file-picker-fzf-export ()
   "Exit Ivy and open a Dired snapshot of the active safe fzf candidates."
@@ -600,7 +602,9 @@ when KIND is `project'."
                  (setq result (if (bufferp selection)
                                   selection
                                 (find-file selection))
-                       current-kind nil))
+                       current-kind nil)
+                 (with-current-buffer result
+                   (my/project-context t)))
                 (`(toggle-recursive ,query)
                  (let* ((directory (file-name-directory query))
                         (next-root
@@ -638,20 +642,20 @@ when KIND is `project'."
 (defun my/find-file-recursive-configured ()
   "Run recursive discovery below the saved project or directory root."
   (interactive)
-  (let* ((args (transient-args 'my/file-picker-fzf-menu))
-         (root
-          (if (string-equal (transient-arg-value "--root=" args) "directory")
-              default-directory
-            (let ((project (project-current)))
-              (if project (project-root project) default-directory)))))
-    (my/find-file-recursive root)))
+  (let ((args (transient-args 'my/file-picker-fzf-menu)))
+    (if (equal (transient-arg-value "--root=" args) "directory")
+        (my/find-file-recursive default-directory)
+      (my/find-file-recursive-root))))
 
 (defun my/find-file-recursive-root ()
-  "Recursively search all files below the project or default directory."
+  "Recursively search the managed worktree, stock project or current directory."
   (interactive)
-  (let ((project (project-current)))
-    (my/find-file-recursive
-     (if project (project-root project) default-directory))))
+  (my/find-file-recursive
+   (if (my/project-context t)
+       (my/project-require-worktree)
+     (if-let* ((project (project-current)))
+         (project-root project)
+       default-directory))))
 
 (transient-define-prefix my/file-picker-fzf-menu ()
   "Configure recursive file discovery for either completion stack."
@@ -675,7 +679,9 @@ when KIND is `project'."
 (defun my/find-file-project ()
   "Select and open a project file through the active minibuffer frontend."
   (interactive)
-  (let* ((project (project-current t))
+  (let* ((project (if (my/project-context t)
+                      (project-current nil (my/project-require-worktree))
+                    (project-current t)))
          (root (project-root project)))
     (my/file-picker-run 'project root nil project)))
 
