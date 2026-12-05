@@ -1,0 +1,1214 @@
+# Emacs simplification and entity workflows
+
+## Complete target outline
+
+Consolidate the Emacs configuration into one foldable `init.el`. Put each
+package's installation, Git pin when applicable, and configuration in that
+package's `use-package` declaration. Install missing packages and the required
+Ghostel native module on first startup. Remove Gptel and keep the Codex terminal,
+text delivery, and review workflows.
+
+Name public functions by `entity/operation`. Name selection commands
+`picker/<entity>/list`, with narrower scopes before `/list`, as in
+`picker/buffer/context/list` and `picker/file/hierarchical/list`. Use the
+active completion backend for matching in pickers and `C-q` for Collect.
+Keep resource actions under their own namespaces, such as `project/open`,
+`buffer/rename`, and `term/zmx/delete`. Keep ripgrep under `search/rg/`. Names
+and key sequences can have different depths.
+
+Give every user-facing operation an interactive command and a documented key,
+including List, Restore, and Collect. Keep data enumerators, process callbacks,
+validators, and setup hooks as functions. For example,
+`picker/worktree/list` opens the worktree list, using `worktree/list-project`
+for data.
+
+Keep all 14 fast shortcuts and add the entity fallbacks below. Fit ordinary
+entity operations within two keys after the leader. Keep `s g`, `q g`, `p w`,
+and `p b` as commands. Add `W` for worktrees and `T` for tabs.
+
+The 2026-12-04 source inventory covers 144 named commands, 178 noninteractive
+functions, five anonymous commands, three structs, and two upstream generic
+method specializations. The tables record where each current function goes.
+
+### One runtime file
+
+The runtime files total about 7,100 lines before removing module boilerplate.
+Move their bodies into the sections below, preserving lexical binding and
+load-time dependencies.
+
+| Current file under `common/config/.config/emacs/` | Destination |
+| --- | --- |
+| `my-projects.el` | Projects, worktrees, managed notes/tasks, and shared context |
+| `my-completion-stack.el` | Completion backends and dispatch |
+| `my-file-picker.el` | Pickers and fd/fzf sessions |
+| `my-search.el` | Buffers, line search, and rg sessions |
+| `my-org-datetree.el` | Org datetrees |
+| `my-send-text.el` | Terms, text delivery, and annotations |
+
+Move package installation and Git revisions from `install-packages.el` into the
+corresponding `use-package` declarations, then remove the installer. Keep one
+declaration per installable package, with the existing source URL, revision,
+and optional conditions alongside its configuration. Features provided by the
+same package use that declaration's installation. Preserve dependency order,
+including the pinned packages needed by completion and Magit.
+
+On first startup with a fresh package directory, Emacs installs the missing
+dependencies. Run Ghostel native module setup in the Ghostel declaration when
+the required module is missing or too old. Subsequent startups reuse installed
+packages and a compatible module. Keep `install-tree-sitter-grammars.el` as
+the explicit grammar installer and keep `themes/mig-zenbones-light-theme.el`
+discoverable by Emacs.
+
+```elisp
+;;; Bootstrap and environment
+;;;; Package archives, paths, environment and configuration commands
+
+;;; Editing and remote access
+;;;; Editing defaults, backups, files and TRAMP
+
+;;; View, windows and tabs
+;;;; Theme, fonts, writing layout and pane operations
+;;;; Shared window map and tmux-style C-b overlays
+
+;;; Evil
+;;;; Core behavior and extensions
+
+;;; Projects
+;;;; Storage, discovery, context and lifecycle
+;;;; Typed selection and Embark actions
+
+;;; Worktrees
+
+;;; Managed notes and tasks
+
+;;; Completion
+;;;; Backends, native UI, completion at point and history
+
+;;; Pickers
+;;;; Hierarchical, recursive, fd and fzf
+
+;;; Buffers and search
+;;;; Buffer selection, line search and rg
+
+;;; Code, Git and diagnostics
+;;;; Languages, Tree-sitter, Eglot, debugging and diff hunks
+
+;;; Markdown
+;;;; Classic and Tree-sitter structural editing
+
+;;; Org and general notes
+;;;; Capture, agenda, datetrees, journals, stores and Roam
+;;;; Research and bibliography
+
+;;; Terms, sending and review
+;;;; Ghostel, zmx, target delivery and annotations
+
+;;; Codex
+
+;;; Global and leader bindings
+;;;; Entity groups, fast aliases, state overlays and Which Key
+
+;;; Startup finalization
+```
+
+Use `outline-minor-mode` in Emacs Lisp buffers to navigate these headings. Keep
+definitions beside their settings, hooks, advice, and package-local keys. Keep
+the shared leader bindings together in the final section for bindings.
+
+### Entity groups and shallow keys
+
+In the tables, bare leader sequences follow `SPC` in Evil normal/visual state.
+`M-SPC` in Ghostel exposes the shared base map. Preserve the normal and visual
+overlays for the retained commands. `s-` denotes Super, which this macOS
+configuration maps to Command.
+
+| Entity or workflow | Leader group | Rule |
+| --- | --- | --- |
+| Codex | `a` | Keep the terminal agent key |
+| Buffers | `b` | Add list, create, rename, save, and kill |
+| Code | `c` | Keep language-server operations |
+| Diagnostics | `d` | Keep diagnostics and Dape |
+| Files and pickers | `f` | Keep quick file routes and add file lifecycle |
+| Git | `g` | Keep Magit and hunk operations |
+| Help and configuration | `h` | Keep help and add config open/reload |
+| Managed notes and Roam | `n` | Preserve managed-note keys, add flat Roam slots |
+| Org | `o` | Preserve capture, effort, agenda, and local Org actions |
+| Projects | `p` | Preserve project keys and worktree aliases |
+| Terms and sending | `q` | Preserve direct Ghostel/zmx/send leaves |
+| Review | `r` | List, annotate, edit, delete, and send |
+| Search and completion | `s` | Preserve direct search/backend leaves |
+| Tasks | `t` | Preserve task keys and Markdown-local block aliases |
+| Windows and view | `w` | Preserve layout keys and add writing fallbacks |
+| Worktrees | `W` | New shallow resource group |
+| Tabs | `T` | New shallow resource group, retain `w t ...` aliases |
+
+Use `o` for open, `c` for create, `l` for list, `r` for rename/move, and `d`
+for delete where those slots fit. Keep established keys.
+For example, `f d` already changes the buffer directory, so file delete uses
+`f k`. Share collection keys in the collection maps.
+
+### Fast shortcuts and verbose fallbacks
+
+Keep all 14 existing single-key leader leaves. Both columns must resolve to the
+same command and retain its current scope and Evil-state behavior.
+
+| Fast key | Verbose fallback | Operation |
+| --- | --- | --- |
+| `,` | `b ,` | Context buffers |
+| `.` | `b .` | All open buffers, independent of configurable `b b` scope |
+| `RET` | `s RET` | Toggle persistent Evil search highlighting |
+| `/` | `s l` | Search current-buffer lines |
+| `?` | `s h` | Isearch history |
+| `m` | `s m` | Marks |
+| `j` | `s j` | Jumps |
+| `l` | `h l` | Line numbers |
+| `x` | `o c` | Org capture |
+| `e` | `o e` | Org effort |
+| `i` | `o i` | Insert a note link |
+| `Z` | `w Z` | Writing layout with text scaling |
+| `z` | `w V` | Writing layout without text scaling |
+| `v` | `w c` | Return to normal editing layout |
+
+Preserve global and local shortcuts, including `M-x`, `C-x b`, `C-x C-f`,
+`C-p`, `M-p`, `C-s`, font scaling keys, Super terminal keys, tab keys, and
+mode-local structural editing. The explicit global `s-9` form can be shadowed
+by tab-bar's last-tab binding. Preserve that existing precedence and give the
+named ninth-tab command an unambiguous `T 9` binding.
+
+### CRUD, List, Collect, and marked actions
+
+Give each resource an interactive List command and the create, open, update,
+and delete commands its lifecycle supports. Keep workflow commands such as search
+and completion focused on their existing actions and collect their results
+where applicable.
+
+| Entity | Current lifecycle and collection | Required target |
+| --- | --- | --- |
+| Projects and index entries | Create/open/rename/delete/archive, typed Embark aggregate actions, no direct List command | Active/archive lists, interactive restore, and guarded actions on marked rows |
+| Worktrees | Managed create/open and typed picker, no managed move/delete/action map | List/open/create/move/delete, typed Collect, and actions on marked rows |
+| Managed note files | CRUD/archive and typed aggregate actions, no direct List command | Active/archive lists, interactive restore, and typed selection |
+| Tasks | Capture/open/rename/state/delete/archive and aggregate actions, no direct List command | Active/archive lists, interactive restore, native logging, and actions on marked subtrees |
+| Files | Find/open/create-by-editing, native file/Dired actions, recursive export | Bound list/create/rename/delete/copy/move, Embark Collect in each picker, native save, and actions on marked files |
+| Buffers | Native create/open/edit/save/rename/kill, partially typed pickers | Bound list/create/rename/save/kill, Collect by buffer object, and save/kill for marked buffers |
+| zmx sessions | Native create/open/list/history/link/send/kill | Native list, typed Collect, existing-only open, and marked stop/send/link actions |
+| Ghostel terminals | Create/open/toggle, native buffer lifecycle | List/Collect, selection, display-name rename, and standalone PTY stop |
+| Windows | Split/select/resize/swap/zoom/close | Layout list and Collect, and close marked panes while keeping one ordinary pane |
+| Tabs | Native create/select/rename/close, no explicit owned List command | List/Collect/CRUD using stable frame-scoped tab identity |
+| Review annotations | Region/hunk creation, list view, row edit/delete, whole-queue send | Collect by annotation ID, marked delete/send |
+| General Roam nodes | Capture/open/link/edit/refile, no explicit owned List/delete surface | Scoped List/Collect/create/edit/delete with separate file-node and heading-node behavior |
+| Search, completion, code, diagnostics, help, and view | Interactive workflows and navigable results | Keep workflow commands bound and collect results where applicable |
+
+### Common Collect interaction
+
+Use one interaction vocabulary on configuration-owned collections:
+
+| Key in collection or picker | Behavior |
+| --- | --- |
+| `RET` | Open the exact existing row |
+| `a` or `C-c .` | Single-row typed action menu |
+| `m` | Mark or unmark the row |
+| `A` | Typed action menu for explicitly marked rows |
+| `g r` | Refresh the same entity and scope using an installed rerun source |
+| `C-q` in supported pickers/views | Real Embark Collect snapshot |
+| `C-c C-o` in custom fzf/rg readers | Preserve Dired/grep export |
+
+Bind `m`, `A`, and `g r` explicitly in the ordinary collection map and in the
+Evil normal and visual maps for owned collections. With no marks, both `A`
+and `C-c . A` report that marks are required. In commands that require marks,
+the `interactive` spec reads the current marks so the command also works from
+`M-x`. Keep these bindings and checks scoped to owned collections and categories.
+
+Provide `o/r/d/h/R` actions for open/rename/delete/archive/restore where those
+operations exist, plus project-specific `D/x/e/u` and task state `s`. Renaming
+asks for a new name per selected item. A move or copy to a common destination
+asks once. Action commands accept interactive selection and explicit targets.
+
+Project, worktree, managed-note, and task lists supply typed candidates for
+Collect. Keep Dired, the native zmx list, and the review view and bind `C-q` in
+each to open an Embark Collect snapshot.
+
+### Command naming and binding inventory
+
+Current custom names below omit `my/`. The two unprefixed commands and the five
+anonymous commands are labeled. `No` in the current binding column means no
+explicit key was found. `New` identifies a proposed operation. List commands
+enable their support modes.
+
+#### Configuration, editing, and view
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `soft-reload` | `config/reload` | Global `C-x R` | Keep, add `h R` |
+| Init-file lambda | `config/open` | Global `C-x C` | Keep, add `h E` |
+| `cut` | `edit/cut-region-or-line` | Global `s-x` | Keep |
+| `copy` | `edit/copy-region-or-line` | Global `s-c` | Keep |
+| `increase-font-size` | `view/font/increase` | Global `C-=` | Keep, add `w +` |
+| `decrease-font-size` | `view/font/decrease` | Global `C--` | Keep, add `w -` |
+| `reset-font-size` | `view/font/reset` | Global `C-0` | Keep, add `w 0` |
+| `write-mode` | `view/writing/enter` | `Z` | Keep, add `w Z` |
+| `write-mode-no-zoom` | `view/writing/enter-without-zoom` | `z` | Keep, add `w V` |
+| `default-mode` | `view/writing/exit` | `v` | Keep, add `w c` |
+| `center-window` | `view/writing/center-buffer` | No | `w O` |
+
+#### Buffers
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `select-buffer` | `picker/buffer/list` | `b b`, `C-x b`, menu `RET` | Keep, add `b l` |
+| `search-buffer-menu` | `picker/buffer/menu` | `b B` | Keep |
+| `select-context-buffer` | `picker/buffer/context/list` | `,` | Keep, add `b ,` |
+| `select-all-buffers` | `picker/buffer/open/list` | `.` | Keep, add `b .` |
+| `copy-current-file-path` (unprefixed) | `buffer/copy-file-name` | `f y` | Keep, add `b y` |
+| `set-default-directory-to-project-root` | `buffer/use-project-root` | `f r` | Keep |
+| `set-default-directory-to-current-file` | `buffer/use-file-directory` | `f d` | Keep |
+| `region-to-some-buffer` (unprefixed) | `buffer/copy-region-to-scratch` | No | Visual `b R` |
+| New | `buffer/create` | No | `b c` |
+| New | `buffer/rename` | No owned key | `b u`, collection `r` |
+| Native save operation | `buffer/save` or native command | `s-s` | Keep, add `b s`, collection `s` |
+| Native kill operation | `buffer/delete` | No owned key | `b k`, collection `d` |
+
+`buffer/copy-file-name` copies the full `buffer-file-name`, including its
+directory, to the kill ring. Preserve the current message for a buffer without
+a file. It remains an interactive command on both `SPC f y` and `SPC b y`.
+
+#### Completion
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `set-completion-stack` | `completion/set-stack` | No | `s C` |
+| `toggle-completion-stack` | `completion/toggle-stack` | `s v`, menu `t` | Keep |
+| `completion-stack-menu` | `completion/stack-menu` | `s V` | Keep |
+| `select-native-completion-stack` | `completion/use-native` | Stack menu `n` | Keep |
+| `select-ivy-completion-stack` | `completion/use-ivy` | Stack menu `i` | Keep |
+| `select-command` | `picker/command/list` | `s c`, global/Ghostel `M-x` | Keep |
+| `select-kill-ring` | `picker/kill-ring/list` | `s k` | Keep |
+| `completion-collect` | `completion/collect` | Completion-local `C-q` | Keep |
+| `completion-next-or-accept` | `completion/next-or-accept` | Completion-in-region `TAB` | Keep |
+
+#### Files and pickers
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `find-file` | `picker/file/hierarchical/list` | `f h`, `C-x C-f` | Keep |
+| `find-file-project` | `picker/file/project/list` | `f f` | Keep |
+| `find-file-recursive-root` | `picker/file/root/list` | `f F` | Keep |
+| `find-file-recursive-configured` | `picker/file/list` | `f p`, N/V `C-p`, menu `RET` | Keep, add `f l` |
+| `find-file-recursive-current-directory` | `picker/file/directory/list` | `f D` | Keep |
+| `file-picker-fzf-menu` | `picker/file/menu` | `f P`, N/V `M-p` | Keep as a command |
+| `connect-remote` | `picker/file/remote/list` | `f R` | Keep |
+| `select-recent-file` | `picker/file/recent/list` | `f o` | Keep |
+| `file-picker-toggle` | `picker/file/toggle-discovery-mode` | Picker-local `C-c C-r` | Keep |
+| `file-picker-fzf-project` | `picker/file/fzf/session/scope-to-project` | Ivy fzf-local `C-c p` | Keep |
+| `file-picker-fzf-export` | `picker/file/fzf/session/export-to-dired` | Ivy fzf-local `C-q`, `C-c C-o` | `C-c C-o`, use `C-q` for Collect |
+| New | `file/create` | Native file creation available | `f c` |
+| New | `file/rename` | Native/Embark actions available | `f u`, collection `r` |
+| New | `file/delete` | Native/Embark actions available | `f k`, collection `d` |
+| New | `file/copy` | Native/Dired actions available | Collection `c` |
+| New | `file/move` | Native/Dired actions available | Collection `m` after entering action menu |
+
+#### Search
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `search-incremental` | `search/incremental` | N/V/insert `C-s` | Keep |
+| `search-line` | `picker/line/list` | `/`, `s l`, menu `RET` | Keep |
+| `search-line-menu` | `picker/line/menu` | `s L` | Keep |
+| `search-lines` | `picker/line/multi-buffer/list` | `s b`, menu `RET` | Keep |
+| `search-lines-menu` | `picker/line/multi-buffer/menu` | `s B` | Keep |
+| `select-imenu` | `picker/imenu/list` | `s s` | Keep |
+| `select-isearch-history` | `picker/isearch-history/list` | `?`, `s h` | Keep |
+| Native `evil-show-marks` | `picker/mark/list` | `m`, `s m` | Keep native marks list |
+| Native `evil-show-jumps` | `picker/jumplist/list` | `j`, `s j` | Keep native jump list |
+| `toggle-search-highlighting` | `search/toggle-evil-highlighting` | `RET` | Keep, add `s RET` |
+| `search-ripgrep` | `search/rg/run` | `s g`, menu `RET` | Keep `s g` as a command |
+| `search-ripgrep-region-or-symbol` | `search/rg/region-or-symbol` | `s w`, menu `w` | Keep |
+| `search-ripgrep-menu` | `search/rg/menu` | `s G`, `s W` | Keep as commands |
+| `search-rg-export` | `search/rg/session/export-to-grep` | Ivy rg-local `C-q`, `C-c C-o` | `C-c C-o`, use `C-q` for Collect |
+
+#### Projects and index
+
+| Current command/action | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `project-open` | `project/open` | `p o` | Keep |
+| `project-create` | `project/create` | `p c` | Keep |
+| `project-remember` | `project/remember` | `p a`, Embark `a` | Keep |
+| `project-forget` | `project/forget` | `p u`, Embark `u` | Keep |
+| `project-overview` | `project/open-overview` | `p e`, Embark `e` | Keep |
+| `project-rename` | `project/rename` | `p r`, Embark `r` | Keep |
+| `project-delete-code` | `project/delete-code` | `p d`, Embark `d` | Keep |
+| `project-delete-notes` | `project/delete-notes` | `p D`, Embark `D` | Keep |
+| `project-archive` | `project/archive` | `p h`, Embark `h` | Keep |
+| `project-browse-archive` | `picker/project/archive/list` | `p H` | Keep, add `p L` and `C-q` in the picker |
+| `project-reset` | `project/delete-code-and-notes` | `p x` | Keep |
+| `project-reset-marked` | `project/delete-marked-code-and-notes` | Embark `x` | Marked action `A x`, read marks when called from `M-x` |
+| `project-reset-existing` | `project/delete-legacy-directories` | No | `p X` |
+| `project-open-targets` | `project/open-in-tabs` | Embark `o` | Keep as interactive action |
+| `project-act-all` | `collect/act-on-marked` | Managed Collect/menu `A`, precedence defect | Bind `A` in the owned ordinary and Evil maps |
+| `project-collect-mode` | `collect/owned-mode` | Enabled by hook | Support mode enabled by bound lists |
+| `select-remembered-projects` | `picker/project/remembered/list` | No | `p O` |
+| `project-index-terminal` | `project/open-index-terminal` | `p i`, new-tab callback | Keep |
+| `project-restore` (currently noninteractive) | `project/restore` | Archived Embark `R` | Add interactive selector and `p R`, retain action |
+| New | `picker/project/list` | No | `p l`, direct active Collect |
+| New | `project/archive/open` | Archive browse opens Dired | Archived row default, `RET`, and action `o` |
+
+#### Worktrees
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `project-switch-worktree` | `worktree/open` | `p w` | Keep fast alias, add `W o` |
+| `project-create-branch` | `worktree/create` | `p b` | Keep fast alias, add `W c` |
+| New | `picker/worktree/list` | Only data helpers/picker | `W l`, direct Collect |
+| New | `worktree/move` | Unintegrated Magit operation exists | `W r`, typed action `r` |
+| New | `worktree/delete` | Unintegrated Magit operation exists | `W d`, typed action `d` |
+
+`worktree/create` creates a branch and checkout. Moving a worktree does not
+rename its branch. Deleting a worktree retains its branch, notes, and tasks.
+Project archive remains the operation that archives a repository and its
+worktrees together.
+
+#### Managed notes and general Roam nodes
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `project-note-open` | `note/open` | `n o`, Embark `o` | Keep |
+| `project-note-create` | `note/create` | `n c` | Keep |
+| `project-note-rename` | `note/rename` | `n r`, Embark `r` | Keep |
+| `project-note-delete` | `note/delete` | `n d`, Embark `d` | Keep |
+| `project-note-search` | `note/search` | `n s` | Keep |
+| `project-note-search-all` | `note/search-scope` | `n S` | Keep |
+| `project-note-archive` | `note/archive` | `n h`, Embark `h` | Keep |
+| `project-note-browse-archive` | `picker/note/archive/list` | `n H` | Keep, add `n L` and `C-q` in the picker |
+| `project-note-open-archived` | `note/archive/open` | Archived Embark `o`, raw interactive string | Use typed interactive archive selector, retain action |
+| `project-note-restore` | `note/restore` | Archived Embark `R` | Add `n R`, retain action |
+| `work-roam-find-shared` | `picker/roam/shared/list` | No | `n F` |
+| `work-roam-find-select-store` | `picker/roam/list` | `o F` | Keep, add `n f`, `n v`, and `C-q` in the picker |
+| `work-roam-insert` | `note/roam/insert-link` | `i`, `o i` | Keep, add `n i` |
+| `work-inbox-note-create` | `note/inbox/create` | `o I` | Keep, add `n I` |
+| `work-note-refile` | `note/refile` | `o R` | Keep, add `n m` |
+| New | `picker/note/list` | No | `n l`, direct active Collect |
+| New | `note/roam/create` | No dedicated general-create key | `n n` |
+| New | `note/roam/edit` | Native Org editing | `n E`, node action `e` |
+| New | `note/roam/delete` | No owned operation | `n D`, node action `d` |
+
+Use `n R` for managed-note Restore. Keep `o R` for general file refile and add
+`n m` as its note-group fallback. In Roam collections, refile applies only to
+eligible file nodes.
+
+#### Tasks
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `project-task-open` | `task/open` | `t o`, `t e`, Embark `o` | Keep both leaves |
+| `project-task-create` | `task/create` | `t c` | Keep |
+| `project-task-rename` | `task/rename` | `t r`, Embark `r` | Keep |
+| `project-task-delete` | `task/delete` | `t d`, Embark `d` | Keep |
+| `project-task-state` | `task/set-state` | `t s`, Embark `s` | Keep |
+| `project-task-archive` | `task/archive` | `t h`, Embark `h` | Keep |
+| `project-task-browse-archive` | `picker/task/archive/list` | `t H` | Keep, add `t L` and `C-q` in the picker |
+| `project-task-open-archived` | `task/archive/open` | Archived Embark `o`, raw interactive string | Use typed interactive archive selector, retain action |
+| `project-task-restore` | `task/restore` | Archived Embark `R` | Add `t R`, retain action |
+| New | `picker/task/list` | No | `t l`, direct active Collect |
+
+Keep `t a` and `o a` bound to native `org-agenda`. The global capture template
+`T` and the task command's local capture template must both call the renamed
+`task/capture-target` helper.
+
+#### Org and Markdown
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `org-return` | `org/return` | Org-local `RET` | Keep |
+| `org-toggle-subtree-narrowing` | `org/toggle-subtree-narrowing` | `n z` | Keep, add `o z` |
+| `org-copy-to-datetree` | `org/datetree/copy-subtree` | No | Org-local `o C` |
+| `org-refile-to-datetree` | `org/datetree/refile-subtree` | No | Org-local `o D` |
+| `refile-to-journal` | `org/journal/refile-subtree` | No | Org-local `o J` |
+| `markdown-return` | `markdown/return-classic` | Classic/GFM `RET` | Keep |
+| `markdown-ts-return` | `markdown/return-treesit` | Markdown Tree-sitter `RET` | Keep |
+| `markdown-insert-tab` | `markdown/indent-item-or-tab` | Major-mode `TAB`, `<tab>` | Keep |
+| `markdown-insert-backtab` | `markdown/promote-item-or-tab` | Major-mode `S-TAB`, `<backtab>` | Keep |
+| `markdown-move-up` | `markdown/move-up` | Markdown N/V `M-k` | Keep |
+| `markdown-move-down` | `markdown/move-down` | Markdown N/V `M-j` | Keep |
+| `markdown-promote` | `markdown/promote` | Markdown N/V `M-h` | Keep |
+| `markdown-demote` | `markdown/demote` | Markdown N/V `M-l` | Keep |
+| `markdown-cycle` | `markdown/cycle` | Markdown N/V `TAB`, `<tab>` | Keep |
+| `markdown-cycle-buffer` | `markdown/cycle-buffer` | Markdown N/V `S-TAB`, `<backtab>` | Keep |
+| `markdown-narrow-to-subtree` | `markdown/narrow-to-subtree` | Markdown N/V `C-x n s` | Keep |
+| `markdown-align-table` | `markdown/table/align` | Markdown-local `o m` | Keep |
+| `markdown-setup` | `markdown/install-structural-bindings` | Hook and M-x only | Make a noninteractive setup helper |
+
+Preserve code-context indentation and table cell navigation separately from
+Evil normal/visual structural Tab behavior.
+
+#### Code, Git, and Codex
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| Incoming-call lambda | `code/call/incoming` | `s I` | Keep, add `c I` |
+| Outgoing-call lambda | `code/call/outgoing` | `s O` | Keep, add `c O` |
+| `project-magit-status` | `git/status` | `g g` | Keep |
+| `diff-hl-preview-revert-hunk` | `git/hunk/revert-from-preview` | Preview-local `r` | Keep |
+| `project-agent` | `ai/codex/open` | `a a`, global/Ghostel `s-a` | Keep |
+| `gptel-compose-region` | Remove | Visual `a c` | Remove |
+| Upstream `gptel` | Remove | Normal `a c` | Remove |
+| Upstream `gptel-rewrite` | Remove | Visual `a r` | Remove |
+| Upstream `gptel-send` | Remove | `a s` | Remove |
+
+Keep existing code, Git, diagnostics, and help commands and keys. Remove the
+Gptel declaration and settings. Keep Codex and the terminal send commands.
+
+#### Terms and sending
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `project-terminal` | `term/ghostel/open-project` | `q p` | Keep |
+| `project-zmx` | `term/zmx/open-project` | `q t` | Keep |
+| `open-cwd-terminal` | `term/zmx/toggle-for-directory` | Global/Ghostel `s-j` | Keep, add `q j` |
+| `open-project-ghostel` | `term/ghostel/toggle-for-project-tab` | Global/Ghostel `s-J` | Keep, add `q J` |
+| `create-ghostel-terminal-in-split` | `term/ghostel/create-in-split` | `q g` | Keep as a command |
+| `open-or-create-zmx-session-in-split` | `term/zmx/open-in-split` | `q z` | Keep as a command |
+| `create-zmx-terminal-right` | `term/zmx/create-right` | `C-b v`, `C-b %` | Keep |
+| `create-zmx-terminal-below` | `term/zmx/create-below` | `C-b s`, `C-b "` | Keep |
+| `ghostel-enter-emacs-mode` | `term/ghostel/enter-command-input` | Ghostel `s-escape`, `s-:` | Keep |
+| `ghostel-enter-terminal-input` | `term/ghostel/resume-input` | Ghostel insert-like keys and Return | Keep |
+| `project-run-command` | `term/run-project-command` | `q c` | Keep shell catalog distinct from Org tasks |
+| Literal Ctrl-B lambda | `term/ghostel/send-control-b` | Ghostel input `C-b C-b` | Keep |
+| `send-region-or-buffer` | `send/region-or-buffer` | `q R`, visual `C-c C-r` | Keep |
+| `send-region-or-buffer-to-last-target` | `send/region-or-buffer-to-last-target` | `q r`, visual `C-c C-c` | Keep |
+| `send-markdown-fenced-code-to-last-target` | `send/markdown-fenced-code-to-last-target` | Markdown `o RET`, `t b` | Keep |
+| `send-markdown-fenced-code-to-target` | `send/markdown-fenced-code` | Markdown `t B` | Keep |
+| Native `term-sessions-list` | `picker/term/zmx/list` | `q l` | Keep native List, use existing-only open on `RET` and `o` |
+| New | `picker/term/zmx/collect` | No | `q L`, zmx List `C-q` |
+| New | `picker/term/ghostel/list` | No | `q G`, direct live-terminal Collect |
+| New | `term/zmx/create` | Only combined open/create route | `q n` |
+| Native stop adapter | `term/zmx/delete` | Native actions available | `q d`, zmx action `d` |
+| New | `term/ghostel/stop` | Native buffer kill available | `q D`, local-terminal action `d` |
+| New | `term/ghostel/rename-buffer` | Native buffer rename available | `q u`, local-terminal action `r` |
+
+Keep native `q h` session history and `q o` session Org links. Window commands
+close terminal views. Ghostel Stop ends a standalone PTY, and zmx Stop ends a
+persistent backend session. Typed collections expose open, history, send, and
+link where the selected target supports them.
+
+#### Review annotations
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `annotate-region` | `review/add-region` | Visual `r a` | Keep |
+| `annotate-current-hunk` | `review/add-hunk` | `g a` | Keep, add `r h` |
+| `annotate-send-all` | `review/send-all` | `r s` | Keep whole-queue meaning |
+| `annotations-show` | `picker/review/list` | `r v` | Keep, add `r l` |
+| `annotations-mode` | `review/mode` | Enabled by bound list command | Support mode |
+| `annotations-next` | `review/next` | Review-local `n` | Keep |
+| `annotations-previous` | `review/previous` | Review-local `p` | Keep |
+| `annotations-visit` | `review/visit` | Review-local `RET` | Keep, collection `o` |
+| `annotations-edit` | `review/edit` | Review-local `e` | Keep, collection `e` |
+| `annotations-delete` | `review/delete` | Review-local `d` | Keep, collection `d` |
+| `annotations-refresh` | `review/refresh` | Review-local `g` | Keep |
+| `annotations-send` | `review/send` | Review-local `s` | Keep |
+| New | `picker/review/collect` | No | `r L`, review-local `C-q` |
+| New | `review/delete-marked` | No | Review collection `A d` |
+| New | `review/send-marked` | No | Review collection `A s` |
+
+#### Windows and tabs
+
+| Current command | Target command | Current binding | Target binding |
+| --- | --- | --- | --- |
+| `toggle-window-zoom` | `window/toggle-zoom` | `C-b z` | Keep, add `w f` without replacing `w z` |
+| New | `window/swap-previous` | No | `w {`, inherited `C-b {` |
+| New | `window/swap-next` | No | `w }`, inherited `C-b }` |
+| New | `picker/window/list` | No | `w b`, direct current-layout Collect |
+| Native close adapter | `window/delete` | `w q`, inherited `C-b q` | Keep, window action `d` |
+| Tab-9 lambda | `tab/select-ninth` | Explicit global `s-9` | Keep declaration, add `T 9` |
+| New/native adapter | `picker/tab/list` | No owned list key | `T l`, direct frame-local Collect |
+| Native create | `tab-bar-new-tab` | `w t c`, `s-t` | Keep, add `T c` |
+| Existing-only select adapter | `tab/open` | Native tab selection available | `T o`, collection `o` |
+| Rename adapter | `tab/rename` | Native tab rename available | `T r`, collection `r` |
+| Close adapter | `tab/delete` | `w t q`, `s-w` | Keep, add `T d`, collection `d` |
+
+Keep all other window and tab bindings, including `w z` for
+`delete-other-windows`, `w x` for window-state swap, Winner, Super tab navigation,
+and `w t [/]`. `T` provides shallow resource operations without removing those
+fallbacks.
+
+### Tmux-style pane behavior
+
+`common/config/.tmux.conf` selects `C-b`, vim-style pane navigation and splits.
+The missing braces come from Emacs maps lacking entries, not from tab switching.
+Tmux defaults bind `{` to `swap-pane -U` and `}` to `swap-pane -D`.
+
+| Sequence | Current Emacs | Target |
+| --- | --- | --- |
+| `C-b {` / `C-b }` | Unbound | Previous/next cyclic pane swap in the current frame/tab, focus follows contents |
+| `C-b h/j/k/l` | Evil window focus | Preserve |
+| `C-b v/%`, `C-b s/"` | Open persistent zmx right/below | Preserve the existing opening path |
+| `C-b z` | Reversible pane zoom | Preserve |
+| `C-b C-b` | Editor page-up or Ghostel literal Ctrl-B | Preserve each context |
+| `s-{` / `s-}` | Previous/next tab | Preserve |
+
+Pass both windows to `window-swap-states`. Choose the previous or next window
+in the current frame, excluding the minibuffer. Selection follows the moved
+contents. Preserve the existing editor swap on `C-b x`, Winner redo on `C-b r`,
+and Evil resize keys. The bare Alt-vim keys remain Markdown editing commands.
+
+### Noninteractive helper audit
+
+The current names below also omit `my/`. The first table covers helpers whose
+effects are useful from `M-x` and a key. The other tables retain functions that
+support existing commands, return data, validate inputs, or configure packages
+and hooks. Keep retained functions public.
+
+#### Promoted operations
+
+| Current helper | Bound command | Behavior |
+| --- | --- | --- |
+| `select-project-buffer` | `picker/buffer/project/list`, `b p` | List this project's buffers and files through the active completion backend without changing the saved scope of `b b`. Keep `picker/buffer/project/read` for the existing Ivy selection path. |
+| `project-scaffold` | `project/notes/initialize`, `p N` | Select an active managed project, validate and confirm its paths, and create its missing notes directory and overview using `project/notes/scaffold`. This also works for projects already in the index with missing notes. |
+| `work-roam-select-store` | `note/roam/activate-store`, `n A` | Prompt for a store and activate and sync it without requiring node selection. Preserve the active capture check. |
+| `project-set-org-title` | `org/document/set-title`, Org-local `o T` | Prompt for a single-line title in the current Org buffer and leave saving to the usual buffer command. Keep the explicit title argument for existing mutation callers. |
+
+`project/restore` and `note/roam/create` are listed with the other resource
+commands. `markdown/paragraph/swap` remains behind the existing paragraph move
+commands. Git checks and repair stay with the worktree and project mutations.
+Terminal readers and constructors stay behind list, open, create, and split.
+
+#### Configuration, view, buffers, and completion helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `finish-client-edit` | `config/server/finish-client-edit` |
+| `update-write-mode-line-scale` | `view/writing/update-mode-line-scale` |
+| `search-project-buffers` | `buffer/project/list` |
+| `search-project-buffer-candidates` | `picker/buffer/project/candidates` |
+| `configure-ivy-minibuffer-map` | `completion/ivy/configure-minibuffer-map` |
+| `configure-ivy` | `completion/ivy/configure` |
+| `configure-counsel` | `completion/counsel/configure` |
+| `call-with-native-completion` | `completion/call-with-native` |
+| `dispatch-completion-stack-command` | `completion/dispatch-command` |
+| `completion-stack-which-key-description` | `completion/describe-stack-binding` |
+| `completion-list-candidates` | `completion/list-candidates` |
+| `file-completion-at-point` | `completion/file-at-point` |
+
+#### Picker helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `file-picker-record-jump-after-visit` | `picker/file/record-jump-after-visit` |
+| `file-picker-setup` | `picker/file/configure-minibuffer` |
+| `file-picker-prompt-result` | `picker/file/read-prompt-result` |
+| `file-picker-literal-query` | `picker/file/consult/decode-literal-query` |
+| `file-picker-hierarchical-session` | `picker/file/hierarchical/read` |
+| `file-picker-project-session` | `picker/file/project/read` |
+| `file-picker-fd-arguments` | `picker/file/fd/build-argv` |
+| `file-picker-fzf-arguments` | `picker/file/fzf/build-argv` |
+| `file-picker-consult-recursive-session` | `picker/file/consult/read-recursive` |
+| `file-picker-current-fzf-generation-p` | `picker/file/fzf/session/current-generation-p` |
+| `file-picker-stop-fzf-processes` | `picker/file/fzf/session/stop-processes` |
+| `file-picker-close-fzf-session` | `picker/file/fzf/session/close` |
+| `file-picker-fd-filter` | `picker/file/fzf/session/forward-fd-output` |
+| `file-picker-fd-sentinel` | `picker/file/fzf/session/handle-fd-exit` |
+| `file-picker-fzf-filter` | `picker/file/fzf/session/collect-output` |
+| `file-picker-fzf-sentinel` | `picker/file/fzf/session/handle-process-exit` |
+| `file-picker-start-fzf-generation` | `picker/file/fzf/session/restart-for-query` |
+| `file-picker-fzf-collection` | `picker/file/fzf/session/update-query` |
+| `file-picker-fzf-preview` | `picker/file/fzf/session/preview-current-file` |
+| `file-picker-fzf-restore-preview` | `picker/file/fzf/session/restore-origin` |
+| `file-picker-ivy-fzf-session` | `picker/file/fzf/read` |
+| `file-picker-recursive-session` | `picker/file/read-recursive` |
+| `file-picker-run` | `picker/file/open-selection` |
+| `find-file-recursive` | `picker/file/open-recursively-with-options` |
+
+#### Search helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `search-argument` | `search/option-value` |
+| `search-case-fold-p` | `search/case-fold-p` |
+| `search-ivy-case-fold-p` | `search/ivy/case-fold-setting` |
+| `search-run-with-preview-restoration` | `search/call-with-abort-restoration` |
+| `search-consult-lines` | `picker/line/consult/read` |
+| `search-root` | `search/rg/resolve-configured-root` |
+| `search-ripgrep-arguments` | `search/rg/build-json-argv` |
+| `search-consult-ripgrep-arguments` | `search/rg/build-consult-args` |
+| `search-consult-ripgrep` | `search/rg/read-with-consult` |
+| `search-ivy-ripgrep` | `search/rg/read-with-ivy` |
+| `search-rg-current-generation-p` | `search/rg/session/current-generation-p` |
+| `search-rg-stop-process` | `search/rg/session/stop-process` |
+| `search-rg-close-session` | `search/rg/session/close` |
+| `search-rg-restore-origin` | `search/rg/session/restore-origin` |
+| `search-rg-candidate-display` | `search/rg/candidate/format-for-ivy` |
+| `search-rg-preview` | `search/rg/session/preview-match` |
+| `search-rg-publish` | `search/rg/session/publish-candidates` |
+| `search-rg-json-candidate` | `search/rg/candidate/parse-json-record` |
+| `search-rg-filter` | `search/rg/session/collect-output` |
+| `search-rg-sentinel` | `search/rg/session/handle-process-exit` |
+| `search-rg-collection` | `search/rg/session/update-query` |
+| `search-rg-visit` | `search/rg/session/visit-selection` |
+| `search-rg-action` | `search/rg/session/preview-or-visit-selection` |
+| `search-rg-create-grep-buffer` | `search/rg/session/show-grep-snapshot` |
+
+The Ivy case-fold setting is three-valued, so it does not keep a predicate
+suffix. File-picker readers return prompt outcomes.
+`picker/file/open-selection` handles visits and transitions.
+
+#### Project discovery and context helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `project-name-p` | `project/valid-name-p` |
+| `project-path-under-p` | `project/path/under-truename-p` |
+| `project-separate-roots-p` | `project/roots/local-disjoint-p` |
+| `project-paths` | `project/resolve-paths` |
+| `project-valid-notes` | `project/notes/require-directory` |
+| `project-git` | `project/git/run` |
+| `project-valid-code` | `project/code/require-container` |
+| `project-find-container` | `project/find-container` |
+| `project-known-roots` | `project/index/remembered-roots` |
+| `project-known` | `project/index/remembered-containers` |
+| `project-remember-root` | `project/index/remember-root` |
+| `project-forget-root` | `project/index/forget-root` |
+| `project-set-context` | `project/context/set` |
+| `project-location` | `project/resolve-location` |
+| `project-labels` | `project/format-labels` |
+| `project-read-scope` | `project/read-scope` |
+| `project-context` | `project/context/resolve` |
+| `project-command-directory` | `project/command-directory` |
+| `project-org-visit-context` | `project/context/update-after-org-visit` |
+| `project-overview-file` | `project/overview/resolve-file` |
+
+#### Existing selection machinery
+
+These functions already implement typed targets and aggregate dispatch. Give
+the shared interaction its own namespace while retaining resource-specific
+mutation code.
+
+| Current helper | Target function |
+| --- | --- |
+| `project-select` | `picker/read-target` |
+| `project-targets` | `collect/resolve-targets` |
+| `project-register-actions` | `collect/register-actions` |
+| `project-explicit-selection-p` | `collect/explicitly-marked-p` |
+| `project-managed-category-p` | `collect/owned-category-p` |
+| `project-guard-act-all` | `collect/guard-act-all` |
+| `project-collect-setup` | `collect/enable-owned-mode` |
+
+#### Project mutation helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `project-path-within-p` | `project/path/within-p` |
+| `project-path-exists-p` | `project/path/entry-exists-p` |
+| `project-check-directory` | `project/path/require-real-directory` |
+| `project-archive-paths` | `project/archive/resolve-paths` |
+| `project-check-processes` | `project/operation/check-no-active-processes` |
+| `project-buffer-paths-in` | `project/operation/buffer-paths-in` |
+| `project-check-visited-version` | `project/operation/check-visited-version` |
+| `project-check-clean-buffers` | `project/operation/check-clean-buffers` |
+| `project-rebase-path` | `project/path/rebase` |
+| `project-affected-roots` | `project/index/roots-under` |
+| `project-update-tabs` | `project/context/rebase-tabs` |
+| `project-move-directories` | `project/operation/move-directories` |
+| `project-drop-directory` | `project/operation/delete-directory` |
+| `project-orphan-overview-p` | `project/overview/orphan-p` |
+| `project-legacy-notes-p` | `project/notes/legacy-p` |
+| `project-check-operation` | `project/operation/preflight` |
+| `project-apply-operations` | `project/operation/confirm-and-apply` |
+| `project-operation-items` | `project/operation/plan` |
+
+#### Worktree helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `project-check-worktree` | `worktree/check` |
+| `project-git-worktrees` | `worktree/list-from-git` |
+| `project-worktrees` | `worktree/list-project` |
+| `project-enclosing-worktree` | `worktree/find-enclosing` |
+| `project-worktree` | `worktree/current` |
+| `project-read-worktree` | `picker/worktree/read` |
+| `project-require-worktree` | `worktree/require-current` |
+| `project-show-worktree` | `worktree/show` |
+| `project-read-start` | `worktree/read-start-commit` |
+| `project-repair-move` | `worktree/repair-after-move` |
+| `project-check-clean-checkout` | `worktree/check-clean-checkout` |
+
+#### Note and task helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `project-note-directory` | `note/resolve-directory` |
+| `project-note-target` | `note/require-project` |
+| `project-note-select` | `picker/note/read` |
+| `project-note-destination` | `note/require-unused-path` |
+| `project-note-read-name` | `note/read-path` |
+| `project-note-change` | `note/confirm-and-apply-operation` |
+| `project-note-search-paths` | `note/search-projects` |
+| `work-store-directory` | `note/store/directory` |
+| `work-store-read` | `picker/note/store/read` |
+| `work-store-for-file` | `note/store/resolve-for-file` |
+| `workflow-current-store` | `note/store/resolve-current` |
+| `workflow-validate-one-line` | `note/validate-single-line` |
+| `workflow-validate-project-key` | `note/validate-path-component` |
+| `work-roam-update-current-file` | `note/roam/update-saved-note` |
+| `work-roam-capture-note` | `note/roam/capture-note` |
+| `project-task-section` | `task/section-position` |
+| `project-task-at-heading-p` | `task/at-heading-p` |
+| `project-task-marker` | `task/marker-at-point` |
+| `project-task-target` | `task/require-project` |
+| `project-task-label` | `task/format-label` |
+| `project-task-select` | `picker/task/read` |
+| `project-task-capture-target` | `task/capture-target` |
+| `project-task-change` | `task/confirm-and-apply-operation` |
+| `project-task-with-agenda-files` | `task/agenda/with-project-files` |
+
+#### Org, Markdown, and code helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `project-org-confirm` | `org/selection/confirm` |
+| `org-summary-todo` | `org/todo/update-parent-from-children` |
+| `org-summary-checkbox-cookie` | `org/todo/update-parent-from-checkboxes` |
+| `workflow-journal-file` | `org/journal/file` |
+| `workflow-journal-capture-file` | `org/journal/prepare-capture-file` |
+| `workflow-reflections-capture-file` | `org/reflections/prepare-capture-file` |
+| `workflow-life-capture-file` | `org/life/ensure-capture-file` |
+| `markdown-structural-command` | `markdown/dispatch-structural-command` |
+| `markdown-swap-paragraphs` | `markdown/paragraph/swap` |
+| `markdown-fenced-code-body` | `markdown/fenced-code-body` |
+| `parser-tools-mode` | `code/treesit/setup` |
+
+The journal/reflections preparation functions create parent directories. The
+life function also creates the initial file and headings. Preserve those
+different effects. `parser-tools-mode` is a setup hook, not a mode.
+
+#### Terms, sending, review, and tab helpers
+
+| Current helper | Target function |
+| --- | --- |
+| `read-zmx-session-entry` | `picker/term/zmx/read` |
+| `ghostel-target-live-p` | `term/ghostel/target-live-p` |
+| `cwd-terminal-directory` | `term/context-directory` |
+| `cwd-terminal-workspace-label` | `term/tab-label` |
+| `cwd-terminal-name` | `term/name` |
+| `next-project-ghostel-id` | `term/ghostel/next-project-id` |
+| `toggle-project-terminal` | `term/toggle-cached` |
+| `create-cwd-zmx-terminal` | `term/zmx/create-for-directory` |
+| `create-project-ghostel` | `term/ghostel/create-for-project-tab` |
+| `create-zmx-terminal-in-split` | `term/zmx/create-in-split` |
+| `ghostel-close-pane-on-exit` | `term/ghostel/close-pane-on-exit` |
+| `evil-ghostel-insert-state-entry-when-cursor-ready` | `term/ghostel/evil/enter-insert-when-cursor-ready` |
+| `send-text-save-last-target` | `send/target/remember` |
+| `send-text-deliver` | `send/target/deliver` |
+| `send-text-to-target` | `send/text` |
+| `send-text-send-to-last-target` | `send/text-to-last-target` |
+| `annotations-render` | `review/render` |
+| `annotations-current-item` | `review/annotation-at-point` |
+| `tab-current-property` | `tab/current-property` |
+| `tab-set-current-property` | `tab/set-current-property` |
+
+#### Provisioning helpers
+
+| Current helper | Target |
+| --- | --- |
+| `provision-reviewed-completion-vc-packages` | Fold package installation and Git pins into the individual `use-package` declarations |
+| `install-packages` | Fold package installation, Git pins, and Ghostel module setup into the corresponding `use-package` declarations |
+
+### Generated APIs, methods, and state
+
+The three structs generate another 46 public functions. Set explicit
+`:constructor`, `:copier`, `:predicate`, and `:conc-name` options.
+
+| Current struct family | Target entity | Slots |
+| --- | --- | --- |
+| `my/file-picker-ivy-fzf-session` | `picker/file/fzf/session` | `root`, `generation`, `fd-process`, `fzf-process`, `fd-buffer`, `fzf-buffer`, `tail`, `candidates`, `minibuffer`, `origin-buffer`, `origin-window`, `origin-window-start`, `origin-point`, `active`, `export-buffer` |
+| `my/search-rg-session` | `search/rg/session` | `root`, `args`, `generation`, `process`, `buffer`, `tail`, `candidates`, `minibuffer`, `origin-buffer`, `origin-marker`, `origin-window`, `origin-window-start`, `preview-candidate`, `active`, `stopping`, `visited`, `export-buffer` |
+| `my/search-rg-candidate` | `search/rg/candidate` | `file`, `line`, `column`, `text`, `matched` |
+
+For each entity use `/create`, `/copy`, `/instance-p`, and `/<slot>`. The
+preview operation is `/preview-match`, distinct from the `/preview-candidate`
+accessor. Update setter forms and candidate-property readers along with their
+definitions. Keep the upstream `project-root` and `org-roam-node-slug` generic
+method names because they specialize upstream protocols.
+
+Preserve user-owned configuration/data names, including `.dir-locals.el`'s
+`my/project-commands`, scoped roots, Savehist state, and tab property keys. The
+existing `my/project` category differs from stock `project`; do not conflate
+them while renaming functions. Associated mode maps/hooks follow a renamed mode
+command. No compatibility aliases for old callable names are required.
+
+Renamed Transient prefixes use new saved-option identities and defaults. Keep
+the callbacks and structs for asynchronous generation, cancellation, preview
+restoration, and cleanup.
+
+### Resource commands and marked actions
+
+Commands work from `M-x` and their documented keys. An action invoked with a
+typed row or marked rows uses those targets directly. `project/archive/open`
+opens the archived code directory for the exact selected row in Dired. From
+`M-x`, it selects from archived projects. Apply the same exact-row rule to
+archived notes and tasks.
+
+#### Listing and direct snapshots
+
+- Use the existing candidate sources for quick open, active List, and archived
+  List. Project index membership stays stock `project.el` state. Do not scan
+  forgotten repositories back into the index.
+- Use public `embark-candidate-collectors` and `embark-collect` for nonempty
+  snapshots. `embark-collect` returns `nil` outside the minibuffer, so install
+  the typed default action and rerun function with a scoped Collect mode hook.
+  The default action uses the typed row directly. For an empty result, show an
+  empty view with `g r` and no actionable rows. `embark-collect` errors on an
+  empty candidate set.
+- Store the rerun function and original scope in the list buffer so `g r`
+  reconstructs the same list after mutations.
+- Bind `C-q` in Dired, the zmx list, and the review view to collect typed rows
+  from that list. Keep Dired and grep export on `C-c C-o` in the custom readers.
+- Keep exact identities through collection, preview, action dispatch, and
+  refresh. Revalidate the selected resource at the action boundary. Do not
+  reconstruct a target from a title, the current tab, or a later picker run.
+
+#### Existing-target bulk actions
+
+| Resource | Aggregate operations | Important boundary |
+| --- | --- | --- |
+| Projects/index | Open in tabs, rename, remember/forget, archive/restore, selected code/notes/reset deletion | Scoped container ownership and exact stored index roots |
+| Worktrees | Open, move, remove | Original repository plus exact checkout path, unforced Git operations |
+| Managed notes | Open, rename/move, archive/restore, delete | Original project plus validated file path |
+| Tasks | Open, rename/state, archive/restore, delete | Live heading markers, normalize overlapping subtree selection |
+| Files | Open, delete, copy/move to common destination, individually prompted rename | Exact local/TRAMP path and native file/buffer behavior |
+| Buffers | Open, save, kill, individually prompted rename | Original live buffer object and native modified/process queries |
+| zmx sessions | Existing-only attach, confirmed stop, deliberate shared send/link operations | Backend directory and session name |
+| Local Ghostel | Select, close views, confirmed PTY/buffer stop, individually prompted display-name rename | Original buffer/process pair, standalone PTYs only for stop |
+| Windows | Select and close marked views | Current frame/tab and live window objects, retain an ordinary pane |
+| Tabs | Open, rename with individual names, close | Stable frame-scoped identity, resolve live index before action |
+| Annotations | Visit, edit, delete, send selected as one ordered payload | Stable queue IDs and captured source data, including the live buffer object for non-file sources |
+| Roam nodes | Open/edit, delete eligible nodes, refile eligible file nodes | Original store and Org ID, with file and heading nodes handled separately |
+
+Keep the paired project-directory executor for project changes. Use each
+resource's own mutation operations for worktrees and terminals. Reuse existing
+selection and action registration where their contracts fit.
+
+#### Required failure behavior
+
+- Preserve existing managed preflight, review, per-item recheck, overlap
+  rejection, buffer/process blockers, and partial-failure reporting. A project
+  move, Git repair, title update, or index persistence failure is not hidden by
+  a generic success message.
+- If project setup fails, clean up the code and notes directories created by
+  that operation. Preserve reused notes and report cleanup errors. If
+  registration fails after setup, keep the created paths and report the
+  registration failure.
+- `worktree/create` derives the checkout name from the branch, replacing `/`
+  with `-`. An empty repository can have one orphan worktree before its initial
+  commit.
+- Worktree move/delete uses unforced Git `worktree move`/`worktree remove`.
+  Verify ownership and cleanliness. A move destination must be unused and a
+  proper descendant of the original code container outside `.bare`. Retain
+  branches and preserve the corresponding file position on open. Update only
+  affected buffers, tab checkout fields, and exact remembered roots. Notes
+  and tasks stay with the project.
+- Preserve native buffer save/kill queries. A stale collected buffer must not
+  kill a new buffer that happens to reuse its name.
+- A stale tab row must not create a new tab. Preserve native last-tab and
+  pre-close behavior. A window close removes a view, not its buffer or a zmx
+  session. Revalidate the remaining-pane constraint while closing a marked set.
+- Capture the original zmx backend entry in native List and Collect rows. Route
+  native List `RET` and `o` and the Collect default through existing-only Open.
+  Check the backend session is still active before reusing any cached frontend.
+  If it is gone, report the stale row. Ghostel Stop accepts standalone PTYs
+  only. Persistent zmx frontends use the window close or zmx Stop commands.
+- Sending marked annotations produces one ordered payload, prompts once for a
+  target, and removes only delivered IDs after success. Preserve unmarked and
+  newly added annotations. Cancellation or failure retains the queue. Store the
+  source buffer object along with the annotation ID for a non-file source.
+  Visit the original buffer if live, or report it unavailable.
+- Roam deletion distinguishes a file node from a heading node. A heading row
+  cannot delete its entire file. Deduplicate overlapping file/heading deletion,
+  refresh the owning database and Org ID state, and preserve store/capture and
+  managed-note/task boundaries. Refile eligible file nodes with one destination
+  prompt per file.
+
+## Evidence and implementation scope
+
+Repository paths below are relative to the repository root. The pinned package
+sources are identified by file and function.
+
+| Current code | Required behavior |
+| --- | --- |
+| `common/config/.config/emacs/init.el:75`, `:447`, `:449`, `:452`, `:508`, `:1920`, `:2053` | Move the six loaded runtime modules into `init.el` and reload that file directly. |
+| `common/config/.config/emacs/install-packages.el:6`, `:91`, `:186`, `:201` and `common/config/.config/emacs/init.el:1935`, `:2123` | Move package installation and existing Git revisions into the corresponding `use-package` declarations, including Ghostel's native module setup. Delete the package installer and remove gptel from configuration, bindings, and package declarations. |
+| `common/config/.config/emacs/init.el:657` and `common/config/.config/emacs/my-completion-stack.el:94` | Initialize Savehist before completion activation. Preserve backend rollback and the native completion-at-point path. |
+| `common/config/.config/emacs/my-projects.el:275`, `:308`, `:335`, `:347`, `:359` | Reuse typed selection and the marked dispatcher. The current managed categories omit worktrees, and the ordinary minor-mode map alone leaves Evil's direct `A` active. |
+| `common/config/.config/emacs/my-projects.el:174`, `:199`, `:717`, `:788`, `:824`, `:1012`, `:1114` | Use worktree-specific Git operations and reuse the applicable ownership, process, visited-file, and checkout checks. Require the move destination to stay inside the same project container. Project discovery uses that containment and project operations reject registered worktrees outside it. |
+| `common/config/.config/emacs/my-projects.el:631`, `:652`, `:697` | Preserve cleanup during project creation. On error or quit before scaffolding finishes, remove the newly created code and notes paths and report any cleanup failures. Keep existing notes. If stock index registration fails after creation, keep and report the new directories. |
+| `common/config/.config/emacs/my-projects.el:1270`, `:1342`, `:1450`, `:1737`, `:1972` | Project restore lacks an interactive form. Invoking marked reset through M-x supplies no targets, even in a collection with marks. Use typed archived selectors for archive actions, have interactive marked reset read the actual marks, and expose direct List commands alongside data enumerators. |
+| `common/config/.config/emacs/my-file-picker.el:39`, `:72`, `:164`, `:238`, `:475` | Preserve async state and exact file paths. Carry the target type in mixed pickers and keep fzf export separately available from Embark Collect. |
+| `common/config/.config/emacs/my-search.el:55`, `:98`, `:133`, `:243`, `:362`, `:576`, `:675` | Preserve each buffer scope and source location. Keep Ivy export and Embark Collect as distinct commands and retain native Consult for remote rg. |
+| `common/config/.config/emacs/my-send-text.el:43`, `:47`, `:140`, `:213`, `:397`, `:558`, `:612`, `:664` | Preserve tab-local target replay, Ghostel buffer/process identity, fenced-code validation, captured annotations, send order, and clearing after success. |
+| `common/config/.config/emacs/init.el:1577`, `:1650`, `:1678` | Preserve Roam store switching, editable capture, and collision checks. Existing refile moves an ordinary saved Org file and rejects `index.org`, `project.org`, and symbolic links. Limit file refile to eligible file nodes. Delete a selected heading as a subtree and a selected eligible file node as a file. |
+| `common/config/.config/emacs/init.el:2178`, `:2205`, `:2395`, `:2408` and `common/config/.tmux.conf:1` | Preserve the 14 single-key leader leaves and their scopes. Keep tab shortcuts and bind braces under the shared `C-b` map to pane swaps. |
+
+The installed Embark, Evil Collection, Magit, and term-sessions sources were
+used to check the package APIs. These behaviors affect the implementation.
+
+- In a managed Collect buffer with two stub rows and no marks, direct Evil
+  normal-state `A` invoked `embark-act-all` on both rows. With one mark, the
+  guarded dispatcher acted only on that row. An Evil binding on the owned mode
+  map took precedence and preserved an unrelated collection's key behavior.
+  Install `m` and `A` explicitly on the owned map for ordinary, Evil normal,
+  and Evil visual use. Keep the `C-c . A` guard scoped to owned categories.
+  Evil Collection installs its own normal-state bindings in
+  `evil-collection-embark.el`.
+- Embark strips candidate text properties when injecting into ordinary
+  interactive actions. Registering an aggregate action preserves the candidate
+  strings and passes a one-element list for a single target. Keep typed
+  identities through both single-row and marked dispatch. See `embark.el` and
+  `embark-multitarget-actions`.
+- `embark--collect` sets up rows and type before running the mode hook. It
+  rejects an empty candidate set, falls back to a location-based default for a
+  collection outside the minibuffer, and captures a rerun function at creation.
+  Check for an empty source before opening Collect. Install the typed default
+  action and store the original scope with a rerun function that rebuilds the
+  list when `g r` refreshes it. See `embark.el` and `embark--collect`.
+- Native tab select by name can create a missing tab. Resolve a collected tab
+  to its live frame and index before opening it.
+- `term-sessions-open` can create a missing zmx session, and
+  `term-sessions-open-with-frontend` consults frontend buffers before checking
+  the backend even when creation is disabled. Before using a cached frontend
+  for a collected row, check the exact name against zmx in the row's original
+  backend directory. Closing a view or detaching a frontend, stopping a local
+  Ghostel PTY, and stopping a persistent zmx session are separate operations.
+  See `term-sessions-frontends.el` and `term-sessions-zmx.el`.
+
+Tmux defines the brace keys and swap behavior in these sources.
+
+- <https://github.com/tmux/tmux/blob/3.5a/key-bindings.c#L403-L404>
+- <https://github.com/tmux/tmux/blob/3.5a/cmd-swap-pane.c#L62-L73>
+
+### Implementation scope
+
+- Implement the plan in the Emacs runtime and update the affected current usage
+  guidance. Consolidate the runtime in `init.el`. The grammar installer and
+  theme file can remain separate. Keep historical plans and the existing user
+  edit in `common/config/.codex/AGENTS.md` intact.
+- Install missing packages automatically on first startup, using the current
+  Git revision for each pinned package. Install the Ghostel native module when
+  needed. On subsequent startups, reuse installed dependencies without routine
+  upgrades. Keep the Codex terminal agent, review, and text sending workflows
+  after removing gptel.
+- Preserve scoped project storage and stock `project.el` index ownership,
+  existing note formats and Org IDs, remote routes, async cleanup, native
+  capture and logging, and terminal lifecycles. Use the existing user data
+  in place without a migration.
+- Bind interactive List and CRUD commands and bulk actions on existing
+  targets as described in the outline. Name selection commands
+  `picker/<entity-or-scope>/list`. Put scope before the operation, as in
+  `picker/file/hierarchical/list`, `picker/file/project/list`,
+  `picker/buffer/context/list`, and `picker/project/archive/list`. The command
+  lists candidates through the active backend, which may use fuzzy matching.
+  Use `C-q` for Embark Collect. Keep file picker backends under `picker/file/`
+  and resource actions under their entity, such as `project/create`. Keep
+  `term/` and `search/rg/` for their workflows.
+- Preserve the fast keys, common two-key commands, and verbose fallbacks
+  regardless of command name depth. Keep `j` and `s j` bound to
+  `picker/jumplist/list`.
+- Use existing tests and disposable data for validation. Leave test files and
+  live user projects, notes, terminals, and sessions untouched. Commit the
+  integrated implementation and push `master` after validation and review.
+  Work directly on the repository without creating a pull or merge request.
+
+## Implementation phases
+
+### Phase 1 - Consolidate startup, names, and existing keys
+
+Status: in progress.
+
+**Actions**
+
+1. Move the six runtime modules into `common/config/.config/emacs/init.el`.
+   Inline them at their current load sites before arranging them under the
+   planned outline headings. Preserve lexical binding, early Org requirements,
+   load order, package deferral, and one-time guards. Remove redundant module
+   declarations and make `config/reload` load the active init file once.
+2. Configure dependency installation, the existing Git revision pin, and
+   package settings in each applicable `use-package` declaration. Install
+   missing dependencies on startup, including the Ghostel native module when
+   needed. Leave installed packages at their current revisions during routine
+   startup. Remove `install-packages.el` and its callers after moving the
+   installation logic. Keep the standalone grammar installer and theme asset.
+3. Remove gptel configuration, commands, and keys. Keep the Codex agent,
+   review annotations, and text delivery. Apply the command, helper, and
+   generated name changes in the inventory. Update callers and registrations,
+   including hooks, advice, keys, Org capture targets, Transient menus, Which
+   Key, and tab callbacks. Replace the remaining anonymous user commands with
+   named commands. Make setup-only Markdown key installation a function.
+4. Name all picker entry points `picker/<entity-or-scope>/list`. Put scopes
+   before `list`, as in `picker/buffer/context/list` and
+   `picker/project/archive/list`. Keep existing quick selection behavior and
+   use the active backend's matching, including fuzzy matching where
+   supported. Keep picker-specific helpers with the selection they support,
+   such as `picker/file/fzf/session/...`, and resource actions under the
+   resource's namespace.
+5. Keep all 14 single-key leader commands and add their verbose fallbacks.
+   Preserve existing two-key commands as leaves, including `s g`, `q g`,
+   `p w`, and `p b`. Bind `picker/jumplist/list` to the existing `j` and
+   `s j` keys. Use the planned shallow keys regardless of
+   command name depth. Keep the full current-file copy command on `f y`
+   and add its `b y` alias. Bind `C-b {` and `C-b }` in the shared window map
+   to swap panes within the current frame and tab, with focus following the
+   moved contents. Keep existing Ghostel overrides and Super tab keys.
+
+**Validation**
+
+- Read the combined Elisp and use applicable existing checks. Start a
+  disposable Emacs 31.1 profile with missing packages and verify installation
+  at the declared revisions, including the missing Ghostel native module.
+  Start again with the installed packages and reload once. Check that both
+  paths leave installed revisions alone and that the grammar installer and
+  theme still work through their own entry points.
+- Check renamed commands and effective keys in Evil normal, visual, and
+  insert state, Ghostel input modes, Magit, Dired, completion, Org capture,
+  and Markdown. Verify the fast/verbose pairs, two-key leaves, global/Super
+  keys, native bindings, the full current-file copy keys, picker list entry
+  points, and the removal of gptel keys. Check that the picker uses the
+  active backend's matching.
+- Exercise both completion stacks, native completion-in-region, cancellation,
+  preview restoration, picker toggling, remote routing, Markdown editing,
+  and successful and failed text delivery with disposable resources.
+- Exercise both brace keys in editor and Ghostel panes. Check focus after a
+  swap, a single pane, a second visible frame, both behaviors of `C-b C-b`,
+  and Super tab navigation.
+
+**Completion criteria**
+
+Phase 2 starts once the combined `init.el` starts and reloads, missing
+dependencies install at their declared revisions, the old runtime modules and
+installer have no remaining callers, and the preserved commands and pane keys
+work. Record which existing checks and disposable probes ran and what remains
+unverified.
+
+### Phase 2 - Complete resource commands and marked operations
+
+Status is not started. Begin after validating Phase 1.
+
+**Actions**
+
+1. Review the full noninteractive function inventory for operations a user
+   could use directly. Add context readers and interactive forms where a
+   user can perform the operation independently, then give those commands
+   reachable keys. Check read-only operations, including copying file paths and
+   entity names or IDs, alongside lifecycle operations. Keep validators, data
+   enumerators, process callbacks, and setup functions noninteractive. Record
+   the chosen command promotions in the inventory.
+2. Add interactive picker lists for active and archived projects, notes, and
+   tasks, plus scoped worktree and tab lists. Use names such as
+   `picker/project/list`, `picker/project/archive/list`, `picker/note/list`,
+   `picker/task/list`, `picker/worktree/list`, and `picker/tab/list`.
+   Keep quick pickers interactive and use `C-q` to collect their candidates.
+   Use exact typed rows for collections, install a default open action and a
+   buffer-local rerun function, and retain the original scope. Archived
+   project rows open the existing archived project. Use archived selectors
+   for note and task archive commands. For lists that directly open Collect,
+   handle empty results first and configure the buffer from a scoped Collect
+   mode hook, since `embark-collect` returns `nil` outside a minibuffer.
+3. Bind `m`, `A`, and `g r` on owned collections in Evil normal and visual
+   state and in the ordinary mode map. Both `A` and `C-c . A` require marked
+   rows. Make marked commands interactive and read the actual marks at
+   invocation. Preserve typed identities through Embark single and aggregate
+   dispatch and leave unrelated collections on their native bindings.
+4. Complete the bound single-item and marked operations in the command
+   inventory. Worktree move uses unforced Git operations with the destination
+   inside the original project container and outside `.bare`. Removal keeps
+   the branch, notes, and tasks. Update only the affected checkout context
+   and exact remembered roots. Keep the branch-derived path and initial
+   orphan prompt in single worktree creation. Preserve project creation's
+   existing failure cleanup.
+5. Add real Embark Collect from the supported file, buffer, search, terminal,
+   window, tab, review, and Roam commands. Retain Dired and grep export on
+   `C-c C-o` and put `C-q` in the native zmx list. Native zmx list `RET`
+   and `o` open existing sessions only. Check the session's captured backend
+   for activity before using any cached frontend. Local Ghostel stop applies
+   only to local PTYs. Preserve separate commands for stopping persistent
+   sessions, killing buffers, and closing panes.
+6. Add marked review send and delete. Retain buffer objects for non-file
+   sources and queue IDs for annotations. Keep `r s` for sending the entire
+   queue and preserve single annotation creation from a region or hunk.
+   Restrict Roam refile to file nodes and keep edit and delete scoped to the
+   exact file or heading node. Install the shallow `W` and `T` groups, update
+   Which Key, and bring current usage guidance in line with the completed commands.
+   Reuse existing selection and action registration where they fit each
+   concrete operation. Keep resource mutations in their own commands.
+7. Implement and bind the copy commands in the command inventory, with
+   interactive entry points for the current context, single typed rows, and
+   explicitly marked rows. Copy file paths relative to the originating
+   buffer's `default-directory` or active project directory, using the active
+   managed worktree or the stock project root as applicable. Resolve the base
+   through the existing context readers without changing tab or buffer state.
+   Report missing context and incompatible local or TRAMP locations before
+   copying. Derive each identifier from its existing resource data. Offer
+   names and existing IDs that identify the resource for the user, and keep
+   internal row identity within selection and dispatch. Do not create Org IDs
+   or add an identifier registry. Resolve every requested value before calling
+   `kill-new`. For marked rows, copy the chosen field in collection order as one
+   newline-separated entry. Use one `kill-new` call and Emacs's clipboard
+   integration. An error or quit during resolution leaves the kill ring and
+   clipboard untouched. These commands leave resources and their data as they
+   found them.
+
+**Validation**
+
+- Verify `commandp` and reachable keys for the advertised picker lists,
+  promoted operations, single create, open, update, delete, archive, restore,
+  copy, Collect, and marked operations. Invoke representative commands both by
+  key and through `M-x`. Exercise promoted context readers through their keys
+  and check that each command operates on the chosen scope or target.
+- In actual Embark Collect buffers, exercise `RET`, single `a`, mark and
+  unmark, `A`, `C-c . A`, and `g r` with and without Evil. Check one mark,
+  multiple marks, zero marks, empty lists, archived project open, refresh in
+  the original scope, and the bindings of an unrelated native collection.
+- Use disposable Git and Org fixtures for active/archive lists, single
+  lifecycle actions, and actions on marked existing resources. Check
+  shared/private scope, exact remembered roots, worktree destinations,
+  branch-derived checkout paths, initial orphan creation, branch retention,
+  modified buffers and processes, and failed project creation cleanup. Check
+  task capture abort/finalize, TODO logging, overlapping subtrees, and
+  buffer-local context.
+- Check duplicate destinations, cancellation before effects, and an error after
+  one successful item in a marked action. Verify its partial results and report.
+  Exercise native file operations with spaces, literal `$`, local and TRAMP
+  paths, live visiting buffers, and occupied destinations.
+- Check full and relative path text for a visiting buffer and typed file rows.
+  Exercise a different `default-directory`, a managed worktree, a stock project
+  root, same-connection TRAMP paths, and incompatible local and remote bases.
+  Copy project names, task titles, existing Org IDs, and the other fields in the
+  command inventory. Verify that typed actions use the selected resource when
+  display names collide. Check that one and multiple marks produce one kill-ring
+  entry in collection order and clipboard text where available. Verify that zero
+  marks, a missing base, an unavailable field or stale target, and quit preserve
+  the previous kill ring and clipboard. Check that copying changes no project
+  context, resource data, or Org ID properties.
+- Rename, close, or replace buffers, panes, and tabs after collecting them.
+  Verify actions use the original resources, reject stale rows, and retain an
+  ordinary pane. In isolated terminal sessions, switch zmx backends, stop a
+  collected session while a frontend is cached, and verify native and Collect
+  open cannot recreate it. Verify local Ghostel stop excludes persistent
+  frontends and marked sends use one reviewed payload and the selected targets.
+- Verify selected annotation send prompts once, sends in order, and removes
+  only delivered IDs. Check failure, quit, unmarked/new items, and a killed
+  non-file source buffer. For Roam, check file and
+  heading deletion, file-only refile, overlapping rows, store and capture
+  boundaries, destination collisions, and database and Org ID refresh.
+- Run final Emacs startup and reload checks, exercise both completion stacks
+  and the preserved aliases, and check new picker lists, CRUD, and actions on
+  marked rows. Use existing checks and disposable probes. Leave the test
+  suite and user data untouched.
+
+**Completion criteria**
+
+The advertised commands work through their keys and `M-x`. The planned
+picker lists, CRUD, Collect, and marked actions work for the specified
+resources. Full and relative path copy and entity identifier copy work from
+their documented contexts. Marked copy writes one entry after every selected
+value resolves. Existing aliases, package revisions, and stored formats are
+preserved. Record phase status, checks, and remaining validation limits.
+Review the diff for scope, then commit and push the planned changes to `master`.
+Exclude the unrelated `.codex/AGENTS.md` edit.
+

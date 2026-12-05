@@ -49,7 +49,6 @@ Working in small steps must not reduce the final scope. Before declaring complet
 - Validate external or untrusted input at system boundaries. Trust data whose internal contract guarantees that it is valid.
 - Do not add or modify tests unless explicitly requested. Existing tests may be run. Confirm which affected code and behavior the checks cover, and report what they establish and what remains unverified.
 - Reuse abstractions already present in the codebase or introduced during the current work when their contracts fit the affected cases.
-- Use `$semantic-compression` when several in-scope cases may share behavior. If an existing abstraction hides the affected behavior, use `$semantic-decompression` first.
 - Prefer built-in language features, the standard library, and platform APIs over dependencies or indirection.
 - Prefer normal control flow over excessive early returns. Use early returns for genuine guards, invalid input, empty cases, or terminating searches.
 - Do not make code denser merely to reduce its line count.
@@ -142,8 +141,6 @@ A Simplification Review first decides whether each addition belongs.
 
 Recommend removing, combining, or directly replacing an addition or mutually dependent group, together with anything that depends only on it, when the remaining result would still meet the request and applicable rules. For anything retained, name the exact requirement that would fail without it. Do not challenge explicit requirements merely to make the result smaller.
 
-For necessary changed code, the reviewer uses `$semantic-compression` or `$semantic-decompression` where applicable, solely to assess its shape.
-
 ## Planning
 
 For tasks that require a plan:
@@ -152,7 +149,7 @@ For tasks that require a plan:
 - Start with the most direct path supported by current information. For a complex task, build toward a complete plan by adding only required work. Check the plan against the full request.
 - If meaningful alternatives exist, describe them briefly, choose one, and explain why.
 - Reference relevant files using repository-relative paths and include sourced URLs when external resources matter.
-- Plan to expose affected cases hidden by an abstraction before changing them. Make the concrete cases work before extracting shared behavior. Use `$semantic-decompression` or `$semantic-compression` when its procedure is needed to write the plan.
+- Plan to expose affected cases hidden by an abstraction before changing them. Make the concrete cases work before extracting shared behavior.
 
 Use a small number of dependency-ordered sections named `Phase`. Each phase must state:
 
