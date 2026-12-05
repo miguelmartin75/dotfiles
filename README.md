@@ -101,8 +101,9 @@ relative to the project or managed checkout. Use `SPC o y` to copy a citekey
 and `SPC r y` to copy a review annotation's queue ID. In the review list,
 `C-c w` copies the ID at point. In an owned action menu, `w` copies an identifier.
 
-Language servers are optional. Use `SPC c l` in a source buffer to start Eglot
-with the installed server for that project. Programs started from Emacs
+Eglot starts automatically in configured source buffers when the selected
+language server is available on the project host. Language servers are
+optional. `SPC c l` also starts Eglot manually. Programs started from Emacs
 inherit `EDITOR=emacsclient` and the `main` server socket name.
 
 ## Commands

@@ -4,7 +4,8 @@
 ;; Fresh machines require Emacs 31.1+ with modules and native Tree-sitter, Git,
 ;; a C/C++ compiler and linker, ripgrep (`rg'), fd, zmx, aspell, multimarkdown,
 ;; LaTeX, and dvisvgm.  Difftastic (`difft') is optional and enables structural
-;; Magit diffs.  Language servers are optional and Eglot starts on demand.
+;; Magit diffs.  Eglot starts automatically in configured modes when the
+;; project's language server is installed.  Language servers are optional.
 ;; Graphical Emacs also requires JetBrains Mono and Symbols Nerd Font Mono.  The
 ;; macOS provisioner installs Symbols Nerd Font Mono; other systems must install
 ;; the same font family through their system font installation path.
@@ -6559,8 +6560,9 @@ reader.  The native Consult route receives the same initial prompt text."
   (difftastic-bindings-mode 1))
 
 ;; SECTION: Code
-;; Connect with eglot (c l). The remaining Eglot operations are eglot-format,
-;; eglot-rename, eglot-code-actions, eglot-inlay-hints-mode,
+;; Eglot starts automatically when a configured server is available.
+;; Connect manually with eglot (c l). The remaining Eglot operations are
+;; eglot-format, eglot-rename, eglot-code-actions, eglot-inlay-hints-mode,
 ;; eglot-find-declaration (also Evil gD), eglot-find-implementation (also gi),
 ;; and eglot-find-typeDefinition. eldoc-doc-buffer uses c h and Evil K.
 ;; Xref actions are xref-find-definitions (also Evil gd), xref-find-references,
@@ -6586,6 +6588,51 @@ reader.  The native Consult route receives the same initial prompt text."
              eglot-inlay-hints-mode
              eglot-rename
              eglot-show-call-hierarchy)
+  :hook ((c-mode c-ts-mode c++-mode c++-ts-mode
+          rust-mode rust-ts-mode lua-mode lua-ts-mode
+          python-mode python-ts-mode js-mode js-ts-mode
+          typescript-mode typescript-ts-mode tsx-ts-mode
+          zig-mode nim-mode odin-mode)
+         . code/eglot-ensure)
+  :init
+  (defun code/eglot-ensure ()
+    "Start Eglot for the visited file when its configured server is available."
+    (cl-labels
+        ((maybe-connect ()
+           (remove-hook 'post-command-hook #'maybe-connect t)
+           (when buffer-file-name
+             (require 'eglot)
+             (unless (eglot-managed-p)
+               (condition-case-unless-debug err
+                   (when-let* ((connection
+                                (condition-case err
+                                    (eglot--guess-contact)
+                                  (error
+                                   ;; Eglot signals a plain error when all
+                                   ;; of its alternatives are unavailable.
+                                   (let ((reason (error-message-string err)))
+                                     (unless (and (eq (car err) 'error)
+                                                  (string-prefix-p "None of " reason)
+                                                  (string-suffix-p " are valid executables" reason))
+                                       (signal (car err) (cdr err)))))))
+                               (contact (nth 3 connection)))
+                     (let* ((default-directory (project-root (nth 1 connection)))
+                            (program (car-safe contact))
+                            (remote (file-remote-p default-directory)))
+                       (when (or (not (stringp program))
+                                 (integerp (cadr contact))
+                                 (if (and remote (file-name-directory program))
+                                     ;; Eglot launches remote servers through
+                                     ;; a shell in the project directory.
+                                     (file-executable-p
+                                      (concat remote
+                                              (file-local-name (expand-file-name program))))
+                                   (executable-find program t)))
+                         (apply #'eglot connection))))
+                 (error (eglot--warn "%s" (error-message-string err))))))))
+      ;; Defer through local variables and Eglot's managed-buffer activation.
+      (when buffer-file-name
+        (add-hook 'post-command-hook #'maybe-connect 'append t))))
   :config
   ;; Prefer ty for Python. Eglot resolves the selected server on the project host.
   (setf (alist-get '(python-mode python-ts-mode)
