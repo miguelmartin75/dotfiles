@@ -148,10 +148,6 @@
  '(:application tramp :protocol "scp")
  'remote-direct-async-process)
 
-(with-eval-after-load 'tramp
-  (with-eval-after-load 'compile
-    (remove-hook 'compilation-mode-hook #'tramp-compile-disable-ssh-controlmaster-options)))
-
 (setq magit-tramp-pipe-stty-settings 'pty)
 
 (setq ob-async-inject-variables "\\borg-babel.+")
@@ -165,7 +161,7 @@
 
 ;; Speed up TRAMP
 (setq tramp-auto-save-directory "~/tmp/tramp-autosave")
-(setq tramp-chunksize 2000)
+(setq tramp-chunksize nil)
 
 ;; iterate over all bindings
 (setq ispell-program-name "aspell")
