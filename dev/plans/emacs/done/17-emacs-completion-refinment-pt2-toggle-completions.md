@@ -1,5 +1,20 @@
 # Emacs Completion Refinement Part 2: Toggleable Completion Stacks
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [42346e7](https://github.com/miguelmartin75/dotfiles/commit/42346e737f9152a3e34810d1a4f4acc4427135e5) emacs-completion: toggle-stacks/phase-1 - add stack lifecycle
+- [9ce1ddc](https://github.com/miguelmartin75/dotfiles/commit/9ce1ddc4800831e59261fc991b33be6b7597a5de) emacs-completion: toggle-stacks/phase-2 - add stable facades
+- [25c83a8](https://github.com/miguelmartin75/dotfiles/commit/25c83a885f2aafc500f6899176867b03cd418e76) emacs-completion: toggle-stacks/phase-3 - make file discovery stack-aware
+- [0497e64](https://github.com/miguelmartin75/dotfiles/commit/0497e64836b74d6d2155fc47e3d753149f6caab4) emacs-completion: toggle-stacks/phase-4 - add stack-aware search
+- [51d4639](https://github.com/miguelmartin75/dotfiles/commit/51d46396501b802ed511529cc9f6ade994fd349f) emacs-completion: toggle-stacks/phase-5 - finish actions and persistence
+- [422d320](https://github.com/miguelmartin75/dotfiles/commit/422d320a8a651ec70e02d75105b4771dab660033) emacs-completion: toggle-stacks/phase-6 - validate integrated workflow
+- [7059e4c](https://github.com/miguelmartin75/dotfiles/commit/7059e4c759c5122c3b68f4161616021ebfd2587c) emacs-completion: toggle-stacks/ivy-ui-polish - polish Ivy UI
+- [7077f53](https://github.com/miguelmartin75/dotfiles/commit/7077f531625536701225f321312ca9edabd1e2d5) emacs-completion: toggle-stacks/ivy-embark-collect - prefer Embark Collect
+
 ## Final Completion Stacks
 
 The finished common Emacs profile provides two complete, runtime-selectable
@@ -627,9 +642,9 @@ Selecting a stack does not eagerly run or validate external programs.
   state, and Which Key behavior.
 - `profiles/common/.config/emacs/gui-smoke-test.el:23-120` exercises C-p,
   ripgrep, hierarchical file visits, and Evil jump return.
-- `dev/plans/8-emacs-refinment.md:122-158,353-458` records the completed fzf,
+- `dev/plans/emacs/done/15-emacs-refinment.md:139-175,370-475` records the completed fzf,
   persistent-options, and native Collect work. Preserve its execution history.
-- `dev/plans/9-emacs-completion-refinment-pt2.md` describes a native-only
+- `dev/plans/emacs/archive/16-emacs-completion-refinment-pt2.md` describes a native-only
   alternative. This plan replaces it as the implementation target rather than
   depending on it.
 
@@ -1144,7 +1159,7 @@ record and now points to this completed toggle plan.
 6. Verify that no direct package binding bypasses the facade matrix and that no
    configurable lowercase leader command opens a menu.
 7. Add a short supersession note to
-   `dev/plans/9-emacs-completion-refinment-pt2.md`. Preserve its design record
+   `dev/plans/emacs/archive/16-emacs-completion-refinment-pt2.md`. Preserve its design record
    and do not mark its native-only phases complete.
 8. Update this plan after every Phase with implementation status, validation
    evidence, deviations, and the accepted commit.

@@ -1,5 +1,15 @@
 # KISS Emacs projects, notes, tasks, and workflows
 
+## Execution history
+
+Current classification: `done`.
+
+All three phases are implemented. The final ripgrep correction passed focused verification, but did not receive a fresh final review.
+
+Implementation and validation commits:
+
+- [9048ea1](https://github.com/miguelmartin75/dotfiles/commit/9048ea1d5112c46a39a1683b21b2a8facbead412) Replace Emacs workspaces with scoped Git projects and Org notes
+
 All three phases are implemented. The final ripgrep correction passed focused
 validation. The review loop ended before a fresh review of that correction.
 

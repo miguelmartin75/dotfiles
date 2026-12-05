@@ -1,5 +1,22 @@
 # Emacs Refinement
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [1b77e66](https://github.com/miguelmartin75/dotfiles/commit/1b77e66a541b09a5cd16ec2fcf99c249e9a04aa5) emacs-refinement: repair native completion
+- [871118f](https://github.com/miguelmartin75/dotfiles/commit/871118f9116120a99bd1519e61622bc7cd62237f) emacs-refinement: add scoped fzf picker
+- [b165fd7](https://github.com/miguelmartin75/dotfiles/commit/b165fd70a778c4166730a96cfad8589828b57aed) intermediate
+- [0a0e6b1](https://github.com/miguelmartin75/dotfiles/commit/0a0e6b1bf197a812c497677e98712733b39918fd) emacs-refinement: 8-emacs-refinment/phase-3 - restore Markdown list editing
+- [01b4a75](https://github.com/miguelmartin75/dotfiles/commit/01b4a75f66cb7a9b0692a54c9d162f363a73800d) emacs-refinement: 8-emacs-refinment/phase-4 - add terminal entry points
+- [51d0322](https://github.com/miguelmartin75/dotfiles/commit/51d03222c7cf6a4273811c779018bb8ab30cfbbf) emacs-refinement: 8-emacs-refinment/phase-5 - align prose presentation
+- [d685669](https://github.com/miguelmartin75/dotfiles/commit/d685669b7e7cbd925c8b30e3adf61b905ff2d10d) emacs-refinement: 8-emacs-refinment/phase-6 - verify and close out
+- [c389570](https://github.com/miguelmartin75/dotfiles/commit/c3895705ae9da4cf29ade34f145c9113dd20d8e9) emacs-refinement: 8-emacs-refinment/cmd-j-terminal-toggle - toggle CWD terminal
+- [c12f8c4](https://github.com/miguelmartin75/dotfiles/commit/c12f8c465591531769708665e2ce9d855f033aea) emacs-refinement: 8-emacs-refinment/fzf-transient-settings - persist picker settings
+- [57ca56c](https://github.com/miguelmartin75/dotfiles/commit/57ca56c440b7de7d2291a325a14e1e943dea9ce9) emacs-refinement: 8-emacs-refinment/native-completion-collect - collect native completions
+
 ## Status
 
 - Overall: complete, 6/6 phases and 3/3 follow-ups complete
@@ -39,7 +56,7 @@ the requested scope, and render readable scaled and colored prose.
   project and task-scoped terminal layouts.
 - `profiles/common/.config/emacs/themes/mig-zenbones-light-theme.el` owns all
   shared faces for Markdown, Org, line numbers, and the mode line.
-- `dev/plans/emacs-completion-refinment.md` establishes the retained native
+- `dev/plans/emacs/done/03-emacs-completion-refinment.md` establishes the retained native
   completion contract. This plan changes only the explicitly requested C-p
   path; it does not enable `ivy-mode` globally.
 

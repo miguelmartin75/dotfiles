@@ -1,5 +1,16 @@
 # Emacs appearance and completion implementation plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [95b9a2a](https://github.com/miguelmartin75/dotfiles/commit/95b9a2a033d428ee6949f17087d77d176cf369f0) emacs-appearance: normalize auxiliary text metrics
+- [5f37386](https://github.com/miguelmartin75/dotfiles/commit/5f37386bdb2dc4d8aa2b9472c1037df8e3c665c5) emacs-appearance: raise completion height limit
+- [133721a](https://github.com/miguelmartin75/dotfiles/commit/133721acb82dc8f7fd7898533358f0d5960e4254) emacs-appearance: verify face and completion behavior
+- [470e4aa](https://github.com/miguelmartin75/dotfiles/commit/470e4aa82971da60b4192ac6cf1c850b5da61e17) emacs-appearance: fix completion window height
+
 ## Reasoning
 
 The text-size mismatches share a face-inheritance cause, not a buffer-layout

@@ -1,5 +1,15 @@
 # Emacs keybindings implementation plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [cfd2b10](https://github.com/miguelmartin75/dotfiles/commit/cfd2b10574dfa2de1636f0e130301b0da2272d89) emacs-keybindings: restore direct editing controls
+- [143ed59](https://github.com/miguelmartin75/dotfiles/commit/143ed59f0082e3c270f1e5a73905765e4e0e8d6f) emacs-keybindings: restore Magit leader access
+- [1e000ae](https://github.com/miguelmartin75/dotfiles/commit/1e000aeb00cbda7e7bca8244fb2c4d25cc4c2f26) emacs-keybindings: verify leader behavior
+
 ## Reasoning
 
 Frequent editing actions should be one key after `SPC`, while grouped routes
@@ -41,8 +51,8 @@ terminal, Gptel, Magit layout, font, theme, or completion behavior.
 - Target: Emacs 31.1+
 - Primary configuration: `profiles/common/.config/emacs/init.el`
 - Planned tests: `profiles/common/.config/emacs/leader-bindings-test.el`
-- Prior architecture: `dev/plans/emacs-config-changes.md` and
-  `dev/plans/emacs-config-changes-followups-1.md`
+- Prior architecture: `dev/plans/emacs/done/01-emacs-config-changes.md` and
+  `dev/plans/emacs/done/02-emacs-config-changes-followups-1.md`
 
 ## Current behavior and root causes
 

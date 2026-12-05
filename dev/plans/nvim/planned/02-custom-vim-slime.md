@@ -1,5 +1,11 @@
 # Custom tmux REPL delivery plan
 
+## Execution history
+
+Current classification: `planned`.
+
+No implementation commits. Implementation has not started.
+
 ## Status
 
 - Plan: proposed
@@ -7,7 +13,7 @@
 - Target: a sufficiently recent Neovim with `vim.system`, current buffer APIs, and current user-command APIs
 - Current implementation reference: the `vim-slime` package locked at `profiles/common/.config/nvim/nvim-pack-lock.json:53`
 - Primary configuration: `profiles/common/.config/nvim/init.lua`
-- Prerequisite plan: `dev/plans/neovim-config-changes.md`, completed through its final acceptance phase
+- Prerequisite plan: `dev/plans/nvim/done/01-neovim-config-changes.md`, completed through its final acceptance phase
 - Existing test fixture from the prerequisite: `dev/tests/neovim/minimal_init.lua`
 - New modules:
   - `profiles/common/.config/nvim/lua/transport/tmux.lua`
@@ -33,11 +39,11 @@ The implementation must follow the infrastructure order in `refs/editor-philosop
 
 ## Prerequisite and one-way dependency
 
-Complete every phase and success criterion in `dev/plans/neovim-config-changes.md` before starting this plan. That refactor is independently complete, retains vim-slime unchanged, and requires no code or decision from this plan.
+Complete every phase and success criterion in `dev/plans/nvim/done/01-neovim-config-changes.md` before starting this plan. That refactor is independently complete, retains vim-slime unchanged, and requires no code or decision from this plan.
 
 This plan is a downstream follow-up. It creates the owned tmux transport and `repl.lua`, proves parity beside the still-installed vim-slime plugin, cuts over the mappings and compatibility commands, and finally removes vim-slime.
 
-No phase in this plan is a prerequisite for, or part of the acceptance criteria of, `dev/plans/neovim-config-changes.md`.
+No phase in this plan is a prerequisite for, or part of the acceptance criteria of, `dev/plans/nvim/done/01-neovim-config-changes.md`.
 
 ## Audited current behavior
 
@@ -422,7 +428,7 @@ Status: not started
 - vim-slime Python and IPython transformation: https://github.com/jpalardy/vim-slime/blob/305b4d81ff4630af5137fdeffb54aa0fef14761b/ftplugin/python/slime.vim
 - vim-slime configuration precedence: https://github.com/jpalardy/vim-slime/blob/305b4d81ff4630af5137fdeffb54aa0fef14761b/autoload/slime/config.vim
 - vim-slime bracketed-paste behavior: https://github.com/jpalardy/vim-slime/blob/305b4d81ff4630af5137fdeffb54aa0fef14761b/autoload/slime/common.vim
-- Main Neovim alignment plan: `dev/plans/neovim-config-changes.md`
+- Main Neovim alignment plan: `dev/plans/nvim/done/01-neovim-config-changes.md`
 
 ### Neovim and tmux documentation
 

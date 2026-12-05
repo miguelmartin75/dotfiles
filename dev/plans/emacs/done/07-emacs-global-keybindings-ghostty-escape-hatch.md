@@ -1,5 +1,18 @@
 # Emacs terminal escape-hatch keybindings implementation plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [3abcfcf](https://github.com/miguelmartin75/dotfiles/commit/3abcfcf9e2bbab3352fe30c954bec1bc95010c77) emacs-terminal-escape: add local prefix maps
+- [768202c](https://github.com/miguelmartin75/dotfiles/commit/768202c56629c3c4a0c98e08916fca9627f4742c) emacs-terminal-escape: test active bindings
+
+Verification records (documentation only):
+
+- [f8de451](https://github.com/miguelmartin75/dotfiles/commit/f8de451b352c83447d0ea0c6b2b5c8b4584afc2d) emacs-terminal-escape: verify integration
+
 ## Reasoning
 
 Ghostel terminal buffers normally use Evil Insert state so shell input can go

@@ -1,5 +1,11 @@
 # Emacs Forge, GitHub, GitLab, and diff support plan
 
+## Execution history
+
+Current classification: `planned`.
+
+No implementation commits. Work has yet to start.
+
 ## Status
 
 - Plan: ready for implementation
@@ -412,7 +418,7 @@ Status: not started
 3. Add `profiles/common/.config/emacs/my-forge-review-test.el` with ERT coverage for URL normalization, host matching, port preservation, SSH aliases, project-path encoding, JSON parsing, pagination, provider overflow markers, diff line mapping, stale versions, state transitions, and browser URLs.
 4. Add opt-in live integration tests driven by environment variables for disposable GitHub and GitLab repositories. Require a self-managed GitLab base URL variable that includes a nondefault port in the acceptance environment.
 5. Byte-compile the init, provisioner, and owned module. Run guarded offline loads and the repository's relevant checks.
-6. Measure startup with the same command used by `dev/plans/emacs-config-changes.md:20` and record the before and after results. Hosted support must not add network-dependent startup latency.
+6. Measure startup with the same command used by `dev/plans/emacs/done/01-emacs-config-changes.md:36` and record the before and after results. Hosted support must not add network-dependent startup latency.
 7. Update this plan after each implementation phase with status, exact verification performed, decisions, deviations, and outcome.
 
 ### Verification

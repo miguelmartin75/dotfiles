@@ -1,10 +1,20 @@
 # Org and Markdown Editing Alignment Follow-ups
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [4a1215f](https://github.com/miguelmartin75/dotfiles/commit/4a1215f6350bb7d97c286248ddf771f75be5a30b) emacs-md-org-followups: replace legacy list RET
+- [fefe23e](https://github.com/miguelmartin75/dotfiles/commit/fefe23ea843f59e12de9523c363a922e79961541) emacs-md-org-followups: swap adjacent prose
+- [8c4930d](https://github.com/miguelmartin75/dotfiles/commit/8c4930d3863af1f6df9dae700dc14f3b5e33fd52) emacs-md-org-followups: lock editing contract
+
 ## Status
 
 - Overall: complete, 3/3 phases complete
 - Current phase: N/A
-- Parent plan: `dev/plans/6-emacs-md-and-org-alignment.md`
+- Parent plan: `dev/plans/emacs/done/08-emacs-md-and-org-alignment.md`
 
 Phase status:
 
@@ -57,7 +67,7 @@ current runtime.
   heading, list, and table movement.
 - `profiles/common/.config/emacs/markdown-parity-test.el:81-180` tests effective
   Markdown, Org, and global binding scope.
-- `dev/plans/6-emacs-md-and-org-alignment.md` documents the completed base
+- `dev/plans/emacs/done/08-emacs-md-and-org-alignment.md` documents the completed base
   implementation and the original parity contract.
 
 ## Verified Pre-implementation Behavior (Historical)
@@ -409,7 +419,7 @@ Status: complete.
    adjacent to a heading, list, table, block quote, metadata block, thematic
    break, and fenced code block. For each failure, assert the user error and
    byte-identical buffer, point, mark, activation, and narrowing.
-5. Update `dev/plans/6-emacs-md-and-org-alignment.md` where it names
+5. Update `dev/plans/emacs/done/08-emacs-md-and-org-alignment.md` where it names
    `org-autolist` or describes the old Markdown movement dispatch. Link the
    completed follow-up plan rather than rewriting its historical
    implementation record.

@@ -1,5 +1,23 @@
 # Python Cluster/OS Overlay Controller Plan
 
+## Execution history
+
+Current classification: `archive`.
+
+The implemented controller plan is historical. Its cluster and overlay contracts were superseded by [f7031a2](https://github.com/miguelmartin75/dotfiles/commit/f7031a2baa1bafe6a04ebc487649f9c73d4a4947) and [a4657fe](https://github.com/miguelmartin75/dotfiles/commit/a4657fe6b0ddc225a82b81bfa632d6362375d197). Historical implementation notes below are preserved.
+
+Implementation and validation commits:
+
+- [d592af5](https://github.com/miguelmartin75/dotfiles/commit/d592af5528565a6f17df81fef3772f2ec94dec1b) python overlay: complete phase 1
+- [cca6057](https://github.com/miguelmartin75/dotfiles/commit/cca60578509ab79a729d8aae8b3bf66d645a8f53) python overlay: complete phase 2
+- [2fb1fc7](https://github.com/miguelmartin75/dotfiles/commit/2fb1fc740dd19f8f271b83c1a9b3e25075ff19fb) python overlay: complete phase 3
+- [03c8097](https://github.com/miguelmartin75/dotfiles/commit/03c809752d54bfb1c1c165256a085fcf8fa5ab34) python overlay: complete phase 4
+- [f11a308](https://github.com/miguelmartin75/dotfiles/commit/f11a308a989139d7347df9fb885c04a16eb4165d) python overlay: complete phase 5
+- [8afd6b8](https://github.com/miguelmartin75/dotfiles/commit/8afd6b86f52f7e4b7907e2eef618237e5800380a) python overlay: simplify and extend setup
+- [0bb0ec1](https://github.com/miguelmartin75/dotfiles/commit/0bb0ec10cba193153e485dcda8630f24e90b7e83) python overlay: add push and pull content diffs
+- [75314d1](https://github.com/miguelmartin75/dotfiles/commit/75314d1902e03bf0c9daed28f49d51d70ca6936f) python overlay: extend pull path selection
+- [207eae8](https://github.com/miguelmartin75/dotfiles/commit/207eae8492bde099983ad04ad628b88af51a6adc) platform-overlays: share Linux configuration
+
 ## Design and High-Level Direction
 
 Build one thin repository-local Python controller for deterministic dotfile overlays. The public repository owns the controller and public profiles. Optional private Git repositories are cloned once beneath an ignored `.private/` root and may provide profile files, provisioning entry points, or both.
@@ -45,7 +63,7 @@ dotfiles/
 |               |   `-- ubuntu
 |               `-- lepton/
 |                   `-- ubuntu
-|-- dev/plans/python-script-setup.md
+|-- dev/plans/setup/archive/01-python-script-setup.md
 `-- refs/                               # ignored read-only references
     `-- run.py
 ```
@@ -624,7 +642,7 @@ Run only non-mutating validation against real user and remote state:
 ./run.py --help
 git diff --check
 git status --short
-! git grep -nE 'scripts/(mv_dotfiles|self_update|osx|linux|variables\.sh)|\./install|\./clean|tilde/' -- . ':(exclude)dev/plans/python-script-setup.md' ':(exclude)README.md'
+! git grep -nE 'scripts/(mv_dotfiles|self_update|osx|linux|variables\.sh)|\./install|\./clean|tilde/' -- . ':(exclude)dev/plans/setup/archive/01-python-script-setup.md' ':(exclude)README.md'
 awk '
   /^## Migration$/ { in_migration = 1; next }
   /^## / { in_migration = 0 }

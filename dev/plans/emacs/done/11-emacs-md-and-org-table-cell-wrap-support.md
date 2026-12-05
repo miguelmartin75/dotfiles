@@ -1,5 +1,15 @@
 # Org and Markdown Table Cell-Wrap Support
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [8a1630d](https://github.com/miguelmartin75/dotfiles/commit/8a1630d0e7d1dbf40768e40a48d77119954fe704) emacs-table-wrap: pin renderer package
+- [36f329d](https://github.com/miguelmartin75/dotfiles/commit/36f329d9a675d86da4593c74aeb9a79fad130b4f) emacs-table-wrap: enable pretty tables
+- [ed50655](https://github.com/miguelmartin75/dotfiles/commit/ed50655d3604217e21e25af40a1d75102a0d1d28) emacs-table-wrap: cover display behavior
+
 ## Status
 
 - Overall: complete, 3/3 phases complete
@@ -66,9 +76,9 @@ can then toggle the table back to its wrapped view.
 - `profiles/common/.config/emacs/markdown-parity-test.el:340-429` verifies
   effective Markdown and Org bindings and is the existing integration-test
   surface for the shared editing workflow.
-- `dev/plans/6-emacs-md-and-org-alignment.md` documents the base Org and
+- `dev/plans/emacs/done/08-emacs-md-and-org-alignment.md` documents the base Org and
   Markdown editing contract.
-- `dev/plans/6-emacs-md-and-org-alignment-followups.md` documents the current
+- `dev/plans/emacs/done/09-emacs-md-and-org-alignment-followups.md` documents the current
   list, table, and `RET` behavior that this work must preserve.
 
 ## Verified Constraints

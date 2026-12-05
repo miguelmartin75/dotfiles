@@ -1,7 +1,15 @@
 # Emacs Completion Refinement Part 2
 
+## Execution history
+
+Current classification: `archive`.
+
+This native-only design was not executed. It was superseded by the toggle-completions plan. Historical pending phases below are retained as a design record.
+
+No implementation commits. This design was superseded before implementation.
+
 This native-only design is superseded for implementation by
-`dev/plans/9-emacs-completion-refinment-pt2-toggle-completions.md`. Preserve
+`dev/plans/emacs/done/17-emacs-completion-refinment-pt2-toggle-completions.md`. Preserve
 this document as a design record; its Phase statuses remain pending.
 
 ## Final Completion Stack
@@ -295,9 +303,9 @@ bindings for configurable search families.
   state, and Which Key behavior.
 - `profiles/common/.config/emacs/gui-smoke-test.el:23-120` exercises C-p,
   ripgrep, C-x C-f, and Evil jump integration with mocked prompt boundaries.
-- `dev/plans/emacs-completion-refinment.md` documents the original native
+- `dev/plans/emacs/done/03-emacs-completion-refinment.md` documents the original native
   completion contract.
-- `dev/plans/8-emacs-refinment.md:353-458` documents the current fzf
+- `dev/plans/emacs/done/15-emacs-refinment.md:370-475` documents the current fzf
   Transient and native Collect follow-ups that this plan supersedes only where
   explicitly stated.
 
@@ -555,7 +563,7 @@ Phase 1 native case and completion contract
    `git diff --check`.
 7. Confirm package provisioning is idempotent and normal startup does not
    refresh archives, run a search process, or contact a remote host.
-8. Add a short supersession note to `dev/plans/8-emacs-refinment.md` for its
+8. Add a short supersession note to `dev/plans/emacs/done/15-emacs-refinment.md` for its
    Counsel fzf follow-up without rewriting completed history. Update this
    plan's Phase statuses and implementation evidence as work completes.
 

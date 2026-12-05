@@ -1,5 +1,18 @@
 # Neovim configuration alignment plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [149b2c7](https://github.com/miguelmartin75/dotfiles/commit/149b2c7e5566bbe341ff3ea798bbe7ade56d4e69) neovim-config: establish native packages
+- [b95743f](https://github.com/miguelmartin75/dotfiles/commit/b95743f144a1f21aa7424665c4e82260c94766fa) neovim-config: rebuild built-in LSP
+- [539f15e](https://github.com/miguelmartin75/dotfiles/commit/539f15e7dd9b2a1323b032795eb11083ff2252d2) neovim-config: unify project search maps
+- [9d7b905](https://github.com/miguelmartin75/dotfiles/commit/9d7b90591887d097e0f97f03bf636aa62a987e2b) neovim-config: finish structural workflows
+- [6df4f6d](https://github.com/miguelmartin75/dotfiles/commit/6df4f6d7bd0b15eb5ea68aeb6686c70a7cc3dc18) neovim-config: complete final acceptance
+- [208ae92](https://github.com/miguelmartin75/dotfiles/commit/208ae928b5c318ec70044314e787e66d520e5106) neovim-config: restore mapping discovery
+
 ## Status
 
 - Plan: complete

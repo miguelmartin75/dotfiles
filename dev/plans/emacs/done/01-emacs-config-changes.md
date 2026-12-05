@@ -1,5 +1,21 @@
 # Emacs configuration alignment plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [c78adaf](https://github.com/miguelmartin75/dotfiles/commit/c78adaf6013b08ce7e98953e20565214c9d19504) emacs-config: establish offline startup
+- [d3e12a4](https://github.com/miguelmartin75/dotfiles/commit/d3e12a493988a7d29436b00540950c5d6a694c58) emacs-config: use explicit native completion
+- [a7f7912](https://github.com/miguelmartin75/dotfiles/commit/a7f7912c38e97f14656e6f7c692db7a2a02b63e0) emacs-config: rebuild native language services
+- [ed8197f](https://github.com/miguelmartin75/dotfiles/commit/ed8197f43083415eacf790bf91728df00cedab2e) emacs-config: vendor one light theme
+- [544f123](https://github.com/miguelmartin75/dotfiles/commit/544f123aa9ac6d199e5fbca50ab5c0340eb9618f) emacs-config: rebuild native navigation
+- [f3bd6b6](https://github.com/miguelmartin75/dotfiles/commit/f3bd6b6b4c100acc1ffe00f5809ffc8f37ff8548) emacs-config: add persistent terminal workflows
+- [45d20f8](https://github.com/miguelmartin75/dotfiles/commit/45d20f828fca3f0461267b1b4554a9f47eb4b37c) emacs-config: finish offline native setup
+- [890bb16](https://github.com/miguelmartin75/dotfiles/commit/890bb16a07bc0f19128cb26270ae2847b479dd21) emacs-config: activate remaining native parsers
+- [c5ac183](https://github.com/miguelmartin75/dotfiles/commit/c5ac18355b5cf9c17479463b0f2fbf3551c7739b) emacs-config: show initial completion candidates
+
 ## Status
 
 - Plan: complete

@@ -1,5 +1,15 @@
 # Emacs zmx and shared window-prefix workflow implementation plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [943f296](https://github.com/miguelmartin75/dotfiles/commit/943f296f67538d7b80a2f895bbda9be35c9301dd) emacs-zmx-windows: add shared window prefix
+- [2d69c17](https://github.com/miguelmartin75/dotfiles/commit/2d69c1793160dc7cf84f5b575c052e735d99d6c4) emacs-zmx-windows: unify zmx session flow
+- [a02e628](https://github.com/miguelmartin75/dotfiles/commit/a02e628d44c447a446d100cd4dd8b64a32a2392a) emacs-zmx-windows: close holistic review
+
 ## Reasoning
 
 Emacs currently exposes three related workflows with different interaction
@@ -82,7 +92,7 @@ does not reopen their completed phases.
   `0815dbea006128df1d61e9d29e5a8ada53b349c1`. This plan changes no package
   source, revision, or upstream repository state.
 - The existing modification to
-  `dev/plans/emacs-workflow-agentic-support.md` is unrelated user work and must
+  `dev/plans/emacs-workflow-agentic-support.md` (now `dev/plans/emacs/archive/13-emacs-workflow-agentic-support.md`) is unrelated user work and must
   not be changed, staged, reverted, or included while executing this plan.
 
 ## Execution, commit, and review policy

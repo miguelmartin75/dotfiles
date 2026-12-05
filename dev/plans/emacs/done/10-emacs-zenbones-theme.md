@@ -1,5 +1,18 @@
 # Emacs Zenbones light theme implementation plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [9d4049d](https://github.com/miguelmartin75/dotfiles/commit/9d4049d03cb3f4d49142bd486fe125d15f6e0fe7) emacs-zenbones: establish light palette
+- [64c651a](https://github.com/miguelmartin75/dotfiles/commit/64c651abeb94651ca71e74f79ff9fb17826f4bc2) emacs-zenbones: prioritize Tree-sitter syntax
+- [d2ac517](https://github.com/miguelmartin75/dotfiles/commit/d2ac517dd49f67cc6a15a2cee8e3733304ea4e7a) emacs-zenbones: theme Markdown and Org
+- [a1c78c0](https://github.com/miguelmartin75/dotfiles/commit/a1c78c017ad2be4e8169e1fa0da78ef466e45fbd) emacs-zenbones: theme development UI
+- [a118b17](https://github.com/miguelmartin75/dotfiles/commit/a118b1739093ba1567e75713d755ab707b9d1b15) emacs-zenbones: theme Ghostel buffers
+- [b509551](https://github.com/miguelmartin75/dotfiles/commit/b509551938a71eb41351f8afe3c1e4f109348375) emacs-zenbones: verify appearance behavior
+
 ## Reasoning
 
 The Neovim configuration selects the default light variant of Zenbones by
@@ -1613,6 +1626,6 @@ contract rather than subjective similarity:
   adds only intended theme, configuration, test, and plan diffs. At plan
   authoring time the unrelated untracked baseline is `.#README.md`,
   `.#test.org`, `.nvimlog`, `nvim.log`, and
-  `dev/plans/6-emacs-md-and-org-alignment-followups.md`; do not modify or remove
+  `dev/plans/6-emacs-md-and-org-alignment-followups.md` (now `dev/plans/emacs/done/09-emacs-md-and-org-alignment-followups.md`); do not modify or remove
   those files. Capture the baseline again before Phase 1 in case the user has
   added more worktree changes.

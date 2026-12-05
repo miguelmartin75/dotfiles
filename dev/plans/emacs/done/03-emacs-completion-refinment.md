@@ -1,5 +1,23 @@
 # Emacs completion refinement plan
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [df0cfec](https://github.com/miguelmartin75/dotfiles/commit/df0cfeccd90ff7b9e7ec8782141cb6b81cb4a00d) emacs-completion: install Consult and Embark
+- [dc29fe3](https://github.com/miguelmartin75/dotfiles/commit/dc29fe3b0c4d37d9165513942f8534679e49a439) emacs-completion: normalize completion navigation
+- [0d1903e](https://github.com/miguelmartin75/dotfiles/commit/0d1903e38230fd9baf433d625b4ed446d77e9b11) emacs-completion: add live Consult search
+- [28491fa](https://github.com/miguelmartin75/dotfiles/commit/28491fa58cc5ee23a360059bacd6bc2bae96d796) emacs-completion: add recursive file entry modes
+- [9c75331](https://github.com/miguelmartin75/dotfiles/commit/9c753312152b32dae4e50be61c5dcacee2ac38b0) emacs-completion: add file picker mode toggle
+- [b912391](https://github.com/miguelmartin75/dotfiles/commit/b9123915dfdba7f299abed26c5b56eaecde8fa95) emacs-completion: split call hierarchy routes
+- [7fead4e](https://github.com/miguelmartin75/dotfiles/commit/7fead4e8794e1585fb1a9cba10aeebe15bee9c3c) emacs-completion: add Dabbrev list completion
+- [3b4da49](https://github.com/miguelmartin75/dotfiles/commit/3b4da499f0ac6cd210d91ef44f9655656e190519) emacs-completion: address review findings
+- [205971d](https://github.com/miguelmartin75/dotfiles/commit/205971de5926daeb348a8c3be16c2d27451d2a57) emacs-completion: preserve project picker queries
+- [6e8ef73](https://github.com/miguelmartin75/dotfiles/commit/6e8ef7355f1cb3ddef31b254c419337cff2f1d3d) emacs-completion: resolve whole-branch review
+- [47cfb62](https://github.com/miguelmartin75/dotfiles/commit/47cfb62bc597e6ad1a3f86392bdc793e83cd93f5) emacs-completion: preview buffer selections
+
 ## How the finished system works
 
 Emacs completion has four separate jobs. A source produces candidates, the
@@ -295,7 +313,7 @@ placed in Eglot's completion-at-point path.
   buffer pickers.
 - `profiles/common/.config/nvim/init.lua:661-729` defines live line, grep, and
   LSP entity pickers.
-- `dev/plans/emacs-config-changes.md:652-702` previously removed Consult because
+- `dev/plans/emacs/done/01-emacs-config-changes.md:668-718` previously removed Consult because
   the retained configuration did not need it. The live line/grep and persistent
   export requirements in this plan provide the new, limited justification.
 

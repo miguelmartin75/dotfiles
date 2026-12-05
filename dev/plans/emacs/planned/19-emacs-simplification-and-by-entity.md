@@ -1,5 +1,11 @@
 # Emacs simplification and entity workflows
 
+## Execution history
+
+Current classification: `planned`.
+
+No implementation commits. Work has yet to start.
+
 ## Complete target outline
 
 Consolidate the Emacs configuration into one foldable `init.el`. Put each

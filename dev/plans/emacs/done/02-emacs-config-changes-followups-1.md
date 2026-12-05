@@ -1,5 +1,17 @@
 # Emacs configuration follow-up plan 1
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [23197c0](https://github.com/miguelmartin75/dotfiles/commit/23197c0bf2f92391f2a2d0fde3b5f824a77abe95) emacs-config-followups: replace Doom Modeline
+- [4efde5b](https://github.com/miguelmartin75/dotfiles/commit/4efde5ba181a34af4f211fec0a00f5c4d10489e1) emacs-config-followups: clarify editing ownership
+- [0a12b81](https://github.com/miguelmartin75/dotfiles/commit/0a12b81418fbb8573cfe42507c183ff731107921) emacs-config-followups: scope Nerd Font fallback
+- [adb01c0](https://github.com/miguelmartin75/dotfiles/commit/adb01c064c510908febe532da4802c8ca4965b87) emacs-config-followups: generalize text delivery
+- [70b3aab](https://github.com/miguelmartin75/dotfiles/commit/70b3aab535186520be0b58c919aac7b526aad291) emacs-config-followups: create terminal targets
+
 ## High-level plan
 
 This follow-up closes the remaining configuration, completion, font,
@@ -23,7 +35,7 @@ or open the picker when none exists.
 - Package provisioner: `profiles/common/.config/emacs/install-packages.el`
 - macOS provisioner: `provision/local/macos`
 - Superseded plan contract: the zmx-only generalized sender in
-  `dev/plans/emacs-config-changes.md`
+  `dev/plans/emacs/done/01-emacs-config-changes.md`
 
 ## Follow-up F1: Contain terminal package integration locally
 
@@ -882,7 +894,7 @@ Status: complete
   do not require repository-wide textual absence of `doom-modeline`.
 - `git diff --check` and repository formatting checks.
 - Record the same one-warmup, five-run startup benchmark used by
-  `dev/plans/emacs-config-changes.md`, comparing the final mean, median, range,
+  `dev/plans/emacs/done/01-emacs-config-changes.md`, comparing the final mean, median, range,
   and sample standard deviation with the current baseline.
 
 ### Measured outcome

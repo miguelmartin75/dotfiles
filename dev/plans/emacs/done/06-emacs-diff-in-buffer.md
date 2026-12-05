@@ -1,5 +1,16 @@
 # Emacs in-buffer Git hunk workflow
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [b48c713](https://github.com/miguelmartin75/dotfiles/commit/b48c713002442064652eddadd2ea1c1ee876d0fb) emacs-diff: add live hunk state
+- [d9954b2](https://github.com/miguelmartin75/dotfiles/commit/d9954b2867c817831496ce7d1f24f5a5b154c202) emacs-diff: add hunk actions
+- [24d824f](https://github.com/miguelmartin75/dotfiles/commit/24d824f58648216b4a84f0c8b352d0ac58f42293) emacs-diff: add review annotations
+- [30758a6](https://github.com/miguelmartin75/dotfiles/commit/30758a68d30125885ed21321d57693e935507bed) emacs-diff: test the review workflow
+
 ## Status
 
 - Overall: complete, 4/4 phases complete
@@ -138,7 +149,7 @@ Difftastic's inline display mode means a single-column structural diff in a
 Difftastic output buffer. It is not a source-buffer overlay API, and its output
 is not a patch format suitable for Git index mutations. The broader hosted
 review plan at
-`dev/plans/emacs-config-forge-github-and-gitlab-and-diff-support.md:350-373`
+`dev/plans/emacs/planned/20-emacs-config-forge-github-and-gitlab-and-diff-support.md:356-379`
 already preserves this same structural-versus-canonical boundary.
 
 ## Source-buffer UI

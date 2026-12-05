@@ -1,5 +1,22 @@
 # Emacs Org work-item and agentic workflow implementation plan
 
+## Execution history
+
+Current classification: `archive`.
+
+The agentic workflow was superseded by the KISS project and notes workflow. Agent-event support was removed in [582fd77](https://github.com/miguelmartin75/dotfiles/commit/582fd7712a992e77e3021c2cd3fb4ae42c041d04), and the old workflow was removed in [9048ea1](https://github.com/miguelmartin75/dotfiles/commit/9048ea1d5112c46a39a1683b21b2a8facbead412). Historical completion and acceptance notes below describe that former implementation.
+
+Implementation and validation commits:
+
+- [c430901](https://github.com/miguelmartin75/dotfiles/commit/c430901a09e9f34388242e96326d290580199d84) emacs-workflow: workflow/phase-1 - add Org tasks
+- [8f8db0e](https://github.com/miguelmartin75/dotfiles/commit/8f8db0eb79f1cbd10ded96ea21a3ac736f5c47d1) emacs-workflow: workflow/phase-3 - add local agent events
+- [b77ddaa](https://github.com/miguelmartin75/dotfiles/commit/b77ddaa9269ad8fe4e7f6022f0625e9443d4acfc) emacs-workflow: workflow/phase-4 - add deterministic agent layouts
+- [0c1282c](https://github.com/miguelmartin75/dotfiles/commit/0c1282cc06c1e3fa2b63cd67bef77ffbd7425919) emacs-workflow: workflow/phase-6 - add remote event relay
+
+Verification records (documentation only):
+
+- [9589e5f](https://github.com/miguelmartin75/dotfiles/commit/9589e5f2bedb24e5cc1739625a62a7b13e88864e) emacs-workflow: workflow/phase-9 - record core verification
+
 ## Status
 
 - Plan: active, project section schema and Phase 1 shared contract confirmed
@@ -275,22 +292,22 @@ index:
 
 ### Existing plan relationships
 
-- `dev/plans/emacs-config-changes.md:221-243` and
-  `dev/plans/emacs-config-changes-followups-1.md:140-174` established explicit,
+- `dev/plans/emacs/done/01-emacs-config-changes.md:237-259` and
+  `dev/plans/emacs/done/02-emacs-config-changes-followups-1.md:152-186` established explicit,
   agent-neutral terminal delivery. Native Codex is a parallel structured
   protocol.
-- `dev/plans/4-emacs-diff-in-buffer.md:36-66` and
-  `dev/plans/4-emacs-diff-in-buffer.md:259-278` remain authoritative for local
+- `dev/plans/emacs/done/06-emacs-diff-in-buffer.md:47-77` and
+  `dev/plans/emacs/done/06-emacs-diff-in-buffer.md:270-289` remain authoritative for local
   external writes, Git hunk review, and unsaved-buffer protection.
-- `dev/plans/5-emacs-global-keybindings-ghostty-escape-hatch.md` remains
+- `dev/plans/emacs/done/07-emacs-global-keybindings-ghostty-escape-hatch.md` remains
   unchanged.
-- `dev/plans/3-emacs-annoyances-layouts.md:65-73` is a completed plan whose
+- `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md:76-84` is a completed plan whose
   implementation has not started. Phase 1 of this plan extracts and implements
   its canonical normalized-root and tab lookup/property primitives because the
   task workflow needs them immediately. Phase 4 later implements layouts.
 - Retain the prior plan's deterministic layout recipes and Gptel, Magit, and
   terminal providers. Supersede its zmx-only coding-agent contract at
-  `dev/plans/3-emacs-annoyances-layouts.md:412-449` with native Codex and
+  `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md:423-460` with native Codex and
   terminal-agent backends.
 - The repository still pins term-sessions revision
   `0815dbea006128df1d61e9d29e5a8ada53b349c1` at
@@ -1051,7 +1068,7 @@ optional Linear commands under `M-x` initially.
     `my-org-datetree.el`; otherwise leave the generic helper untouched.
 - `profiles/common/.config/emacs/leader-bindings-test.el`
   - Verify behavior and command reachability without searching source text.
-- `dev/plans/3-emacs-annoyances-layouts.md`
+- `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md`
   - In Phase 1, record that root/tab ownership moved to this plan. In Phase 4,
     update status and replace the superseded zmx-only agent provider.
 - This plan
@@ -1131,7 +1148,7 @@ Status: complete
    state, local/TRAMP task roots, note binding, and effective-note opening. Do
    not parse or add any Linear field or require task narrative subsections.
 3. Extract and implement the canonical normalized-root, task-tab lookup/create,
-   and tab-property primitives from `dev/plans/3-emacs-annoyances-layouts.md`.
+   and tab-property primitives from `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md`.
    Update that plan to identify these primitives as implemented here. Do not
    implement layout recipes yet.
 4. Implement one `Work log` heading per datetree day and reviewed append for
@@ -1165,7 +1182,7 @@ Status: complete
   bindings in `profiles/common/.config/emacs/init.el`. The displaced Markdown
   table wrap command remains available at `SPC o W`.
 - Updated `profiles/common/.config/emacs/leader-bindings-test.el` and
-  `dev/plans/3-emacs-annoyances-layouts.md` for the shared contract and retained
+  `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md` for the shared contract and retained
   bindings.
 - The combined review ran at 817 production additions and 248 test additions.
   Main-session inspection resolved its transaction ordering, schema, input,
@@ -1412,7 +1429,7 @@ Status: complete
 ### Changes
 
 1. Build the deterministic layout catalog and rendering from
-   `dev/plans/3-emacs-annoyances-layouts.md` on Phase 1's root/tab primitives.
+   `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md` on Phase 1's root/tab primitives.
    Do not introduce a second root or tab identity implementation.
 2. Extend tab state with active Org ID, local key, effective note, and selected
    agent backend. Optional Linear fields are derived display data only.
@@ -1916,15 +1933,15 @@ Run only when optional Phase 2 is exercised:
 - `profiles/common/.config/emacs/install-packages.el:10-100`
 - `profiles/common/.config/emacs/my-org-datetree.el:13-55`
 - `profiles/common/.config/emacs/my-send-text.el:21-226`
-- `dev/plans/emacs-config-changes.md:221-243`
-- `dev/plans/emacs-config-changes-followups-1.md:140-174`
-- `dev/plans/3-emacs-annoyances-layouts.md:65-73`
-- `dev/plans/3-emacs-annoyances-layouts.md:132-156`
-- `dev/plans/3-emacs-annoyances-layouts.md:206-269`
-- `dev/plans/3-emacs-annoyances-layouts.md:335-465`
-- `dev/plans/4-emacs-diff-in-buffer.md:36-66`
-- `dev/plans/4-emacs-diff-in-buffer.md:259-278`
-- `dev/plans/5-emacs-global-keybindings-ghostty-escape-hatch.md`
+- `dev/plans/emacs/done/01-emacs-config-changes.md:237-259`
+- `dev/plans/emacs/done/02-emacs-config-changes-followups-1.md:152-186`
+- `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md:76-84`
+- `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md:143-167`
+- `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md:217-280`
+- `dev/plans/emacs/archive/14-emacs-annoyances-layouts.md:346-476`
+- `dev/plans/emacs/done/06-emacs-diff-in-buffer.md:47-77`
+- `dev/plans/emacs/done/06-emacs-diff-in-buffer.md:270-289`
+- `dev/plans/emacs/done/07-emacs-global-keybindings-ghostty-escape-hatch.md`
 - `refs/eng-workflow.md:5-67`
 - `refs/eng-workflow.md:245-277`
 - `refs/eng-workflow.md:320-376`

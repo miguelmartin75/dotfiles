@@ -1,5 +1,16 @@
 # Align Org and Markdown Editing in Emacs
 
+## Execution history
+
+Current classification: `done`.
+
+Implementation and validation commits:
+
+- [f9cd3aa](https://github.com/miguelmartin75/dotfiles/commit/f9cd3aab81d86bcf95eeb41846e24934b5d1af17) emacs-markdown: align structural editing
+- [d58b17f](https://github.com/miguelmartin75/dotfiles/commit/d58b17f1eb25091e1b3754ba08c11601729655b8) emacs-markdown: align folding and tables
+- [656774f](https://github.com/miguelmartin75/dotfiles/commit/656774f9f8fa00db1b637b577c2a2731debb9102) emacs-markdown: send fenced code blocks
+- [c4ac06c](https://github.com/miguelmartin75/dotfiles/commit/c4ac06c75d14ba0c9dc16fb56536dd014cfa282d) emacs-markdown: test mode parity
+
 ## Status
 
 Plan status: complete.
@@ -33,7 +44,7 @@ available.
   `.md` files when the grammars are ready.
 - `profiles/common/.config/emacs/init.el:828` configures Org Babel languages.
 - `profiles/common/.config/emacs/init.el:901` enables `evil-org-mode`.
-- `dev/plans/6-emacs-md-and-org-alignment-followups.md` records the current
+- `dev/plans/emacs/done/09-emacs-md-and-org-alignment-followups.md` records the current
   list-aware Org `RET` and Markdown movement contract that superseded the
   original parity layer.
 - `profiles/common/.config/emacs/init.el:963` configures Ghostel and loads
@@ -50,7 +61,7 @@ available.
   leader bindings.
 - `profiles/common/.config/emacs/send-text-targets-test.el` tests target
   selection and replay behavior.
-- `dev/plans/5-emacs-global-keybindings-ghostty-escape-hatch.md` is the
+- `dev/plans/emacs/done/07-emacs-global-keybindings-ghostty-escape-hatch.md` is the
   closest existing plan and test convention.
 
 ## Current Behavior and Gaps
@@ -128,7 +139,7 @@ major-mode Evil binding. A mode-local parity layer is the durable solution.
 
 The completed implementation record below describes the original parity
 layer. The current list-aware `RET` and point-driven Markdown movement contract
-is maintained in `dev/plans/6-emacs-md-and-org-alignment-followups.md`.
+is maintained in `dev/plans/emacs/done/09-emacs-md-and-org-alignment-followups.md`.
 
 ## Target Keybinding Contract
 

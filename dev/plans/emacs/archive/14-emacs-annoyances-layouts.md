@@ -1,5 +1,16 @@
 # Emacs workspace layouts implementation plan
 
+## Execution history
+
+Current classification: `archive`.
+
+The managed layout catalog was removed by the KISS project and notes workflow in [9048ea1](https://github.com/miguelmartin75/dotfiles/commit/9048ea1d5112c46a39a1683b21b2a8facbead412). Historical completion and acceptance notes below describe that former implementation.
+
+Implementation and validation commits:
+
+- [c430901](https://github.com/miguelmartin75/dotfiles/commit/c430901a09e9f34388242e96326d290580199d84) emacs-workflow: workflow/phase-1 - add Org tasks
+- [b77ddaa](https://github.com/miguelmartin75/dotfiles/commit/b77ddaa9269ad8fe4e7f6022f0625e9443d4acfc) emacs-workflow: workflow/phase-4 - add deterministic agent layouts
+
 ## Reasoning
 
 Use one tab as one task workspace, identified by a full normalized directory
@@ -37,7 +48,7 @@ selected root. A catalog plus resource-specific buffer providers can rebuild a
 deterministic view while keeping the task's edit buffer and companion choices.
 
 This plan is the detailed layout design and execution context for Phase 4 of
-`dev/plans/emacs-workflow-agentic-support.md`. Phase 1 of that workflow plan
+`dev/plans/emacs/archive/13-emacs-workflow-agentic-support.md`. Phase 1 of that workflow plan
 owns and implements the normalized-root resolver, generic tab-property
 accessors, exact root-to-tab lookup and creation, `my/workspace-root`, and
 active `my/work-task-id` ownership. Phase 4 must consume those primitives and
@@ -226,7 +237,7 @@ owned by Emacs; a zmx session is durable and only rendered through Ghostel.
 
 ### Root resolution
 
-Phase 1 of `dev/plans/emacs-workflow-agentic-support.md` owns and implements
+Phase 1 of `dev/plans/emacs/archive/13-emacs-workflow-agentic-support.md` owns and implements
 `my/workspace-normalize-root`. Phase 4 must call that shared resolver rather
 than reimplementing root identity. It represents a task workspace with a full
 normalized directory, including any TRAMP prefix:
@@ -579,7 +590,7 @@ the renderer owns placement.
 ## Phase 1: Root and tab ownership moved to the workflow plan
 
 Status: the shared foundation is implemented by Phase 1 of
-`dev/plans/emacs-workflow-agentic-support.md`. The layout-specific work below
+`dev/plans/emacs/archive/13-emacs-workflow-agentic-support.md`. The layout-specific work below
 is implemented and its Phase 4 automated verification passed.
 
 ### Implemented shared contract
@@ -722,7 +733,7 @@ required coding-agent backend is terminal-agent.
 ## Phase 4: Verify the independent layout system
 
 Status: automated verification complete for Phase 4 of
-`dev/plans/emacs-workflow-agentic-support.md`; manual integration remains in
+`dev/plans/emacs/archive/13-emacs-workflow-agentic-support.md`; manual integration remains in
 workflow Phase 9.
 
 ### Core no-package automated verification
@@ -815,7 +826,7 @@ fetches, installs, requires, or loads `codex-ide`.
 ### Optional local-native verification
 
 Run only when optional Phase 2 of
-`dev/plans/emacs-workflow-agentic-support.md` is exercised:
+`dev/plans/emacs/archive/13-emacs-workflow-agentic-support.md` is exercised:
 
 1. Explicitly provision accepted commit
    `5eba84dd58ad8609e8f7e8c4159d4aac90b4f303` and confirm local `SPC A` and
