@@ -5,15 +5,19 @@
 Consolidate the Emacs configuration into one foldable `init.el`. Put each
 package's installation, Git pin when applicable, and configuration in that
 package's `use-package` declaration. Install missing packages and the required
-Ghostel native module on first startup. Remove Gptel and keep the Codex terminal,
-text delivery, and review workflows.
+Ghostel native module on first startup. Activate pinned libraries before their
+dependents and keep package metadata out of the active `init.el`. Remove Gptel
+and keep the Codex terminal, text delivery, and review workflows.
 
 Name public functions by `entity/operation`. Name selection commands
 `picker/<entity>/list`, with narrower scopes before `/list`, as in
 `picker/buffer/context/list` and `picker/file/hierarchical/list`. Use the
-active completion backend for completion-backed pickers and `C-q` for Collect.
-Keep existing selectable views where they carry useful structure, such as the
-zmx session table, review annotations, and Evil marks and jumps.
+active completion backend for completion-backed pickers by default. Preserve
+native Consult for Isearch history, project-scoped line search, managed-note
+search, and remote rg under Ivy. Keep the existing remote file routes. Use
+`C-q` for Collect. Keep existing selectable views where they carry useful
+structure, such as the zmx session table, review annotations, and Evil marks
+and jumps.
 Keep resource actions under their own namespaces, such as `project/open`,
 `buffer/rename`, and `term/zmx/delete`. Keep ripgrep under `search/rg/`. Names
 and key sequences can have different depths.
@@ -59,8 +63,9 @@ Move package installation and Git revisions from `install-packages.el` into the
 corresponding `use-package` declarations, then remove the installer. Keep one
 declaration per installable package, with the existing source URL, revision,
 and optional conditions alongside its configuration. Features provided by the
-same package use that declaration's installation. Preserve dependency order,
-including the pinned packages needed by completion and Magit.
+same package use that declaration's installation. Provision and activate
+pinned libraries before the configuration or its dependents load them.
+Built-in and archive copies can coexist with the verified VC checkouts.
 
 On first startup with a fresh package directory, Emacs installs the missing
 dependencies. Run Ghostel native module setup in the Ghostel declaration when
@@ -197,10 +202,10 @@ where applicable.
 | Projects and index entries | Create/open/rename/delete/archive, typed Embark aggregate actions, no direct List command | Active/archive lists, interactive restore, and guarded actions on marked rows |
 | Worktrees | Managed create/open and typed picker, no managed move/delete/action map | List/open/create/move/delete, typed Collect, and actions on marked rows |
 | Managed note files | CRUD/archive and typed aggregate actions, no direct List command | Active/archive lists, interactive restore, and typed selection |
-| Tasks | Capture/open/rename/state/delete/archive and aggregate actions, no direct List command | Active/archive lists, interactive restore, native logging, and actions on marked subtrees |
+| Tasks | Capture/open/rename/state/delete/archive and aggregate actions, no direct List command | Active/archive lists, interactive restore, native logging, and marked actions on current task snapshots |
 | Files | Find/open/create-by-editing, native file/Dired actions, recursive export | Bound list/create/rename/delete/copy/move, Embark Collect in each picker, native save, and actions on marked files |
 | Buffers | Native create/open/edit/save/rename/kill, partially typed pickers | Bound list/create/rename/save/kill, Collect by buffer object, and save/kill for marked buffers |
-| zmx sessions | Native create/open/list/history/link/send/kill | Native list, typed Collect, existing-only open, and marked stop/send/link actions |
+| zmx sessions | Native create/open/list/history/link/send/kill | Native list, typed Collect, open after checking backend liveness, and marked stop/send/link actions |
 | Ghostel terminals | Create/open/toggle, native buffer lifecycle | List/Collect, selection, display-name rename, and standalone PTY stop |
 | Windows | Split/select/resize/swap/zoom/close | Layout list and Collect, and close marked panes while keeping one ordinary pane |
 | Tabs | Native create/select/rename/close, no explicit owned List command | List/Collect/CRUD using stable frame-scoped tab identity |
@@ -343,9 +348,18 @@ under Copying identifiers and file paths below.
 | `search-ripgrep-menu` | `search/rg/menu` | `s G`, `s W` | Keep as commands |
 | `search-rg-export` | `search/rg/session/export-to-grep` | Ivy rg-local `C-q`, `C-c C-o` | `C-c C-o`, use `C-q` for Collect |
 
-Remove the configuration's Swiper and Swiper-All `C-q` overrides to
-`ivy-occur`, so both inherit the configured Embark Collect binding. Keep
-their existing `C-c C-o` Ivy Occur export.
+Keep native Consult for Isearch history (`consult-isearch-history`),
+project-scoped multi-buffer lines (`consult-line-multi` with the project
+buffer list), managed-note search, and remote rg. Under Ivy, run these
+through the existing native-completion wrapper.
+
+Bind `C-q` to Embark Collect in the configured `swiper-isearch` and
+`swiper-all` readers. Install scoped candidate collectors ahead of Embark's
+generic Ivy collector. Build typed rows with source markers from the
+`swiper-isearch` integer positions and the `swiper-all` candidates' `buffer`
+and `point` properties. Give distinct matches distinct row identities even
+when display text repeats. Use the markers for the Collect default open and
+source copy. Keep `C-c C-o` for Ivy Occur.
 
 #### Projects and index
 
@@ -498,9 +512,9 @@ Gptel declaration and settings. Keep Codex and the terminal send commands.
 | `send-region-or-buffer-to-last-target` | `send/region-or-buffer-to-last-target` | `q r`, visual `C-c C-c` | Keep |
 | `send-markdown-fenced-code-to-last-target` | `send/markdown-fenced-code-to-last-target` | Markdown `o RET`, `t b` | Keep |
 | `send-markdown-fenced-code-to-target` | `send/markdown-fenced-code` | Markdown `t B` | Keep |
-| Native `term-sessions-list` | `picker/term/zmx/list` | `q l` | Keep native List, use existing-only open on `RET` and `o` |
+| Native `term-sessions-list` | `picker/term/zmx/list` | `q l` | Keep native List, use `term/zmx/open` on `RET` and `o` |
 | New | `term/zmx/collect` | No | `q L`, native zmx list `C-q` |
-| New | `term/zmx/open` | Native list uses open-or-create | Native list and owned Collect `RET`/`o`, existing-only selector from M-x |
+| New | `term/zmx/open` | Native list uses open-or-create | Native list and owned Collect `RET`/`o`, active-session selector from M-x, liveness check before opening |
 | New | `picker/term/ghostel/list` | No | `q G`, direct live-terminal Collect |
 | New | `term/zmx/create` | Only combined open/create route | `q n` |
 | Native stop adapter | `term/zmx/delete` | Native actions available | `q d`, zmx action `d` |
@@ -596,25 +610,26 @@ respect to projects, files, notes, IDs, sessions, and editor context.
   `f y` and `b y`.
 - `buffer/copy-file-name-relative-to-directory` on `b Y` uses the invoking
   buffer's `default-directory`.
-- `buffer/copy-file-name-relative-to-project` on `b P` uses the active managed
-  checkout, including when invoked from a managed note, or the native project
-  root for an unmanaged project. Resolve a visiting code file's enclosing
-  checkout first using `project/resolve-location`. Otherwise reuse the tab's
-  checkout only after verifying that it belongs to the resolved project.
-  If neither provides a checkout, use `worktree/select` to ask for a registered
-  checkout for this invocation without storing the choice. Do not call
-  `worktree/require-current`, which updates tab context. No usable checkout or
-  native project means an error before copying. Copy never changes the active
-  project, worktree, or remembered-project index.
+- `buffer/copy-file-name-relative-to-project` on `b P` uses the root already
+  captured in the source context for a remote project. For an unmanaged local
+  project, use the native project root. For a managed local project, including
+  when invoked from a managed note, first use `project/resolve-location` to
+  find the visiting code file's enclosing checkout. Otherwise reuse the tab's
+  checkout after verifying that it belongs to the resolved project. If neither
+  provides a checkout, use `picker/worktree/read` to choose a usable registered
+  checkout for this invocation. If the required checkout or project root is
+  unavailable, report a missing base before copying.
 
-Use `file-relative-name` with the explicit base. Allow `..` for a file outside
-that base. Preserve literal filenames, including `$`, rather than applying
-environment substitution or canonicalizing the original visited path. Reject
-incompatible local/remote or remote-hop contexts before relativizing. In a
-compatible context, prefix a tilde-leading literal relative result with `./`
-before checking that the final result is relative. Reject a result that is
-still absolute. Do not silently copy an absolute path when relative copy was
-requested.
+For local paths, call `file-relative-name` with the explicit base and bind
+`read-file-name-completion-ignore-case` to nil so the filesystem determines
+case sensitivity. For TRAMP paths, parse the connection and hop without
+connecting. Compare the absolute local path components case-sensitively and
+lexically within the same connection and hop. Avoid remote discovery,
+case-sensitivity probes, and path canonicalization. Reject incompatible
+local/remote or TRAMP locations before relativizing. Allow `..` outside the
+base and preserve literal filename characters, including `$`. Prefix a
+tilde-leading literal result with `./` and reject any result that is still
+absolute.
 
 #### Entity copy commands
 
@@ -1030,7 +1045,10 @@ archived notes and tasks.
 - Store the rerun function and original scope in the list buffer so `g r`
   reconstructs the same list after mutations.
 - Bind `C-q` in Dired, the zmx list, and the review view to collect typed rows
-  from that list. Keep Dired and grep export on `C-c C-o` in the custom readers.
+  from that list. In Dired, build owned file rows from the exact absolute
+  names of marked files or, with no marks, all visible files. Use an owned
+  category so literal `$` names bypass Embark's file substitution. Keep
+  Dired and grep export on `C-c C-o` in the custom readers.
 - Keep exact identities through collection, preview, action dispatch, and
   refresh. Revalidate the selected resource at the action boundary. Do not
   reconstruct a target from a title, the current tab, or a later picker run.
@@ -1040,13 +1058,13 @@ archived notes and tasks.
 | Resource | Aggregate operations | Important boundary |
 | --- | --- | --- |
 | Projects/index | Open in tabs, rename, remember/forget, archive/restore, selected code/notes/reset deletion | Scoped container ownership and exact stored index roots |
-| Worktrees | Open, move, remove | Original repository plus exact checkout path, unforced Git operations |
+| Worktrees | Open, move, remove | Original repository and exact checkout path, unforced Git operations, move destinations outside registered checkouts |
 | Managed notes | Open, rename/move, archive/restore, delete | Original project plus validated file path |
-| Tasks | Open, rename/state, archive/restore, delete | Live heading markers, normalize overlapping subtree selection |
+| Tasks | Open, rename/state, archive/restore, delete | Captured source freshness and live heading markers, normalize overlapping subtree selection |
 | Files | Open, delete, copy/move to common destination, individually prompted rename | Exact local/TRAMP path and native file/buffer behavior |
 | Buffers | Open, save, kill, individually prompted rename | Original live buffer object and native modified/process queries |
 | Kill-ring entries | Delete or copy marked entries, yank/edit one exact entry | Original ring cells and strings, valid yank pointer, full original text |
-| zmx sessions | Existing-only attach, confirmed stop, deliberate shared send/link operations | Backend directory and session name |
+| zmx sessions | Attach after liveness check, confirmed stop, deliberate shared send/link operations | Original local or TRAMP backend directory and exact session name |
 | Local Ghostel | Select, close views, confirmed PTY/buffer stop, individually prompted display-name rename | Original buffer/process pair, standalone PTYs only for stop |
 | Windows | Select and close marked views | Current frame/tab and live window objects, retain an ordinary pane |
 | Tabs | Open, rename with individual names, close | Stable frame-scoped identity, resolve live index before action |
@@ -1072,20 +1090,32 @@ selection and action registration where their contracts fit.
   commit.
 - Worktree move/delete uses unforced Git `worktree move`/`worktree remove`.
   Verify ownership and cleanliness. A move destination must be unused and a
-  proper descendant of the original code container outside `.bare`. Retain
-  branches and preserve the corresponding file position on open. Update only
-  affected buffers, tab checkout fields, and exact remembered roots. Notes
-  and tasks stay with the project.
+  proper descendant of the original code container outside `.bare` and all
+  registered checkouts, including the source. Use canonical containment
+  against Git's current registrations before moving. Retain branches and
+  preserve the corresponding file position on open. Update only affected
+  buffers, tab checkout fields, and exact remembered roots. Notes and tasks
+  stay with the project.
+- For collected active and archived tasks, capture the original Org buffer's
+  character modification tick with its heading markers. Before open, copy,
+  or mutation, require `g r` if a selected source buffer is gone or its tick
+  has changed through editing or Auto Revert. Check the selected sources
+  before review and again before applying a confirmed mutation. Keep the
+  existing per-item marker and Org checks as an accepted batch edits its source.
 - Preserve native buffer save/kill queries. A stale collected buffer must not
   kill a new buffer that happens to reuse its name.
 - A stale tab row must not create a new tab. Preserve native last-tab and
   pre-close behavior. A window close removes a view, not its buffer or a zmx
   session. Revalidate the remaining-pane constraint while closing a marked set.
-- Capture the original zmx backend entry in native List and Collect rows. Route
-  native List `RET` and `o` and the Collect default through existing-only Open.
-  Check the backend session is still active before reusing any cached frontend.
-  If it is gone, report the stale row. Ghostel Stop accepts standalone PTYs
-  only. Persistent zmx frontends use the window close or zmx Stop commands.
+- Capture the original local or TRAMP backend entry in native List and
+  Collect rows. Route native List and Collect `RET` and `o` through
+  `term/zmx/open`. Before opening or reusing a cached frontend, check for the
+  exact session name on the captured route. Report a stale row if the session
+  is absent at the check. Call `term-sessions-open-with-frontend` with
+  `allow-create` nil. With zmx 0.7.0, `attach` can still create a session if
+  it exits after the check and before attachment. Defer custom `ZMX_DIR` and
+  `ZMX_SESSION_PREFIX` identity support. Ghostel Stop accepts standalone
+  PTYs only. Persistent zmx frontends use window close or zmx Stop.
 - Sending marked annotations produces one ordered payload, prompts once for a
   target, and removes only delivered IDs after success. Preserve unmarked and
   newly added annotations. Cancellation or failure retains the queue. Store the
@@ -1105,14 +1135,18 @@ sources are identified by file and function.
 | Current code | Required behavior |
 | --- | --- |
 | `common/config/.config/emacs/init.el:75`, `:447`, `:449`, `:452`, `:508`, `:1920`, `:2053` | Move the six loaded runtime modules into `init.el` and reload that file directly. |
-| `common/config/.config/emacs/install-packages.el:6`, `:91`, `:186`, `:201` and `common/config/.config/emacs/init.el:1935`, `:2123` | Move package installation and existing Git revisions into the corresponding `use-package` declarations, including Ghostel's native module setup. Delete the package installer and remove gptel from configuration, bindings, and package declarations. |
+| `common/config/.config/emacs/install-packages.el:6`, `:33`, `:91`, `:132`, `:183`, `:202` and `common/config/.config/emacs/init.el:1935`, `:2123` | Move guarded VC installation and Ghostel module setup into the corresponding declarations. Keep existing pins, optional conditions, and isolation of package source and selection metadata from the active init. Delete the package installer and remove gptel from configuration, bindings, and package declarations. |
+| `common/config/.config/emacs/my-file-picker.el:10`, `common/config/.config/emacs/my-completion-stack.el:4`, `common/config/.config/emacs/my-search.el:10` and Emacs 31.1's `use-package-vc-install` | Activate pinned Transient before these early loads and Magit's dependency resolution. Keep Ivy, Swiper, and Counsel on the pinned Swiper source. Stock `:vc` checks installation by package name, and VC installs can pull archive dependencies. |
+| `package-vc--unpack` and `package--save-selected-packages` in Emacs 31.1 | Guard both VC source and package selection Customize writes during installation, including selection saves deferred to `after-init-hook`. |
 | `common/config/.config/emacs/init.el:657` and `common/config/.config/emacs/my-completion-stack.el:94` | Initialize Savehist before completion activation. Preserve backend rollback and the native completion-at-point path. |
 | `common/config/.config/emacs/my-projects.el:275`, `:308`, `:335`, `:347`, `:359` | Reuse typed selection and the marked dispatcher. The current managed categories omit worktrees, and the ordinary minor-mode map alone leaves Evil's direct `A` active. |
-| `common/config/.config/emacs/my-projects.el:174`, `:199`, `:717`, `:788`, `:824`, `:1012`, `:1114` | Use worktree-specific Git operations and reuse the applicable ownership, process, visited-file, and checkout checks. Require the move destination to stay inside the same project container. Project discovery uses that containment and project operations reject registered worktrees outside it. |
+| `common/config/.config/emacs/my-projects.el:50`, `:174`, `:185`, `:199`, `:717`, `:788`, `:824`, `:1012`, `:1114` | Use worktree-specific Git operations and reuse the applicable ownership, process, visited-file, and checkout checks. Use the existing canonical containment check and fresh Git registrations to keep move destinations inside the original container and outside registered checkouts. Project discovery chooses the deepest containing registered checkout. |
 | `common/config/.config/emacs/my-projects.el:631`, `:652`, `:697` | Preserve cleanup during project creation. On error or quit before scaffolding finishes, remove the newly created code and notes paths and report any cleanup failures. Keep existing notes. If stock index registration fails after creation, keep and report the new directories. |
 | `common/config/.config/emacs/my-projects.el:1270`, `:1342`, `:1450`, `:1737`, `:1972` | Project restore lacks an interactive form. Invoking marked reset through M-x supplies no targets, even in a collection with marks. Use typed archived selectors for archive actions, have interactive marked reset read the actual marks, and expose direct List commands alongside data enumerators. |
+| `common/config/.config/emacs/my-projects.el:1708`, `:1715`, `:1737`, `:1799` and `common/config/.config/emacs/init.el:109` | Tasks are identified by markers inside the heading stars. The existing validator accepts any qualifying task at the marker. Ordinary Auto Revert after removal of the selected heading can leave that marker inside an adjacent qualifying heading. Reject changed source snapshots before interpreting their markers. |
 | `common/config/.config/emacs/my-file-picker.el:39`, `:72`, `:164`, `:238`, `:475` | Preserve async state and exact file paths. Carry the target type in mixed pickers and keep fzf export separately available from Embark Collect. |
-| `common/config/.config/emacs/my-search.el:55`, `:98`, `:133`, `:243`, `:362`, `:576`, `:675` | Preserve each buffer scope and source location. Keep Ivy export and Embark Collect as distinct commands and retain native Consult for remote rg. |
+| `common/config/.config/emacs/my-search.el:55`, `:98`, `:133`, `:176`, `:196`, `:202`, `:243`, `:362`, `:576`, `:675` and `common/config/.config/emacs/my-completion-stack.el:90`, `:194`, `:214` | Preserve each buffer scope and source location. Keep Ivy export and Embark Collect distinct. Under Ivy, retain native Consult for project-scoped line search, Isearch history, and remote rg. |
+| `common/config/.config/emacs/my-projects.el:1639` | Preserve native Consult for managed-note search, including under Ivy. |
 | `common/config/.config/emacs/my-send-text.el:43`, `:47`, `:140`, `:213`, `:397`, `:558`, `:612`, `:664` | Preserve tab-local target replay, Ghostel buffer/process identity, fenced-code validation, captured annotations, send order, and clearing after success. |
 | `common/config/.config/emacs/init.el:1577`, `:1650`, `:1678` | Preserve Roam store switching, editable capture, and collision checks. Existing refile moves an ordinary saved Org file and rejects `index.org`, `project.org`, and symbolic links. Limit file refile to eligible file nodes. Delete a selected heading as a subtree and a selected eligible file node as a file. |
 | `common/config/.config/emacs/init.el:2178`, `:2205`, `:2395`, `:2408` and `common/config/.tmux.conf:1` | Preserve the 14 single-key leader leaves and their scopes. Keep tab shortcuts and bind braces under the shared `C-b` map to pane swaps. |
@@ -1139,15 +1173,25 @@ used to check the package APIs. These behaviors affect the implementation.
   Check for an empty source before opening Collect. Install the typed default
   action and store the original scope with a rerun function that rebuilds the
   list when `g r` refreshes it. See `embark.el` and `embark--collect`.
+- Embark's Ivy collector returns raw candidates. `swiper-isearch` supplies
+  integer positions without category metadata. `swiper-all` supplies strings
+  with source properties. The owned collectors must convert both to typed
+  source locations before Embark constructs rows. See `embark--ivy-candidates`,
+  `swiper-isearch-function`, and `swiper-all-function`.
+- Embark's stock `file` category applies `substitute-in-file-name` when
+  collecting and transforming targets, so a literal Dired name can resolve
+  to an expanded sibling. See `embark--maybe-transform-candidates` and
+  `embark--simplify-path`.
 - Native tab select by name can create a missing tab. Resolve a collected tab
   to its live frame and index before opening it.
-- `term-sessions-open` can create a missing zmx session, and
-  `term-sessions-open-with-frontend` consults frontend buffers before checking
-  the backend even when creation is disabled. Before using a cached frontend
-  for a collected row, check the exact name against zmx in the row's original
-  backend directory. Closing a view or detaching a frontend, stopping a local
-  Ghostel PTY, and stopping a persistent zmx session are separate operations.
-  See `term-sessions-frontends.el` and `term-sessions-zmx.el`.
+- Native `term-sessions-list-open` calls `term-sessions-open`, which allows
+  creation. `term-sessions-open-with-frontend` tries cached frontends before
+  checking the backend even with `allow-create` set to nil. It then launches
+  zmx `attach`, which can create a missing session in zmx 0.7.0. Check the
+  exact name on the captured route before calling the opener. The check
+  rejects already absent sessions and leaves the check-to-attach window.
+  See `term-sessions-list.el`, `term-sessions-frontends.el`, and
+  `term-sessions-zmx.el`.
 
 Tmux defines the brace keys and swap behavior in these sources.
 
@@ -1160,11 +1204,13 @@ Tmux defines the brace keys and swap behavior in these sources.
   guidance. Consolidate the runtime in `init.el`. The grammar installer and
   theme file can remain separate. Keep historical plans and the existing user
   edit in `common/config/.codex/AGENTS.md` intact.
-- Install missing packages automatically on first startup, using the current
-  Git revision for each pinned package. Install the Ghostel native module when
-  needed. On subsequent startups, reuse installed dependencies without routine
-  upgrades. Keep the Codex terminal agent, review, and text sending workflows
-  after removing gptel.
+- Install missing packages automatically on first startup and use the declared
+  Git revision for each pinned library. Reuse matching checkouts and report
+  revision mismatches while preserving the installed checkout. Keep package
+  source and selection metadata out of the active init. Install the Ghostel
+  native module when needed and reuse compatible modules and installed
+  packages without routine upgrades. Keep the Codex terminal agent, review,
+  and text sending workflows after removing gptel.
 - Preserve scoped project storage and stock `project.el` index ownership,
   existing note formats and Org IDs, remote routes, async cleanup, native
   capture and logging, and terminal lifecycles. Use the existing user data
@@ -1173,16 +1219,15 @@ Tmux defines the brace keys and swap behavior in these sources.
   targets as described in the outline. Name selection commands
   `picker/<entity-or-scope>/list`. Put scope before the operation, as in
   `picker/file/hierarchical/list`, `picker/file/project/list`,
-  `picker/buffer/context/list`, and `picker/project/archive/list`. The command
-  uses its completion backend when completion-backed, or retains its existing
-  selectable view or direct typed snapshot. Use `C-q` for Embark Collect from
-  supported views. Keep file picker backends under `picker/file/`
-  and resource actions under their entity, such as `project/create`. Keep
-  `term/` and `search/rg/` for their workflows.
+  `picker/buffer/context/list`, and `picker/project/archive/list`. Keep the
+  documented completion routes, native views, and direct typed snapshots.
+  Use `C-q` for Embark Collect from supported views. Keep file picker backends
+  under `picker/file/` and resource actions under their entity, such as
+  `project/create`. Keep `term/` and `search/rg/` for their workflows.
 - Preserve the fast keys, common two-key commands, and verbose fallbacks
   regardless of command name depth. Keep `j` and `s j` bound to
   `picker/jumplist/list`.
-- Use existing tests and disposable data for validation. Leave test files and
+- Use existing checks and disposable probes for validation. Leave test files and
   live user projects, notes, terminals, and sessions untouched. The planning
   task commits and pushes only this document on `master`. Runtime implementation
   remains unstarted for review. Exclude the unrelated `common/config/.codex/AGENTS.md`
@@ -1217,12 +1262,25 @@ Status: not started. The current deliverable is the reviewed plan.
    planned outline headings. Preserve lexical binding, early Org requirements,
    load order, package deferral, and one-time guards. Remove redundant module
    declarations and make `config/reload` load the active init file once.
-2. Configure dependency installation, the existing Git revision pin, and
-   package settings in each applicable `use-package` declaration. Install
-   missing dependencies on startup, including the Ghostel native module when
-   needed. Leave installed packages at their current revisions during routine
-   startup. Remove `install-packages.el` and its callers after moving the
-   installation logic. Keep the standalone grammar installer and theme asset.
+2. Keep the existing package sources, Git revisions, optional conditions, and
+   settings in their `use-package` declarations. For each pin, use the existing
+   VC descriptor and commit checks. Install at the declared commit when the VC
+   checkout is missing and verify the descriptor and commit after installation.
+   Reuse a matching checkout. On a mismatch, stop with an error naming the
+   package and both commits. Keep the installed checkout intact.
+   - Activate the verified VC libraries before their first dependent load,
+     including Transient before the inlined `require` and Magit installation.
+     Archive copies pulled in while resolving Ivy, Swiper, and Counsel
+     dependencies cannot satisfy the pin or take precedence at startup.
+   - Keep Customize saves of `package-vc-selected-packages` and
+     `package-selected-packages` out of the active init, including selection
+     saves that `after-init-hook` runs after provisioning.
+   - Install Ghostel's native module during startup when the module or its
+     version record is missing or the version is below Ghostel's minimum.
+     Reuse a compatible module and keep terminal use free of implicit installs.
+     Install missing archive packages and skip routine upgrades. Remove
+     `install-packages.el` and its callers after moving the installation
+     logic. Keep the standalone grammar installer and theme asset.
 3. Remove gptel configuration, commands, and keys. Keep the Codex agent,
    review annotations, and text delivery. Apply the command, helper, and
    generated name changes in the inventory. Update callers and registrations,
@@ -1248,18 +1306,26 @@ Status: not started. The current deliverable is the reviewed plan.
 
 **Validation**
 
-- Read the combined Elisp and use applicable existing checks. Start a
-  disposable Emacs 31.1 profile with missing packages and verify installation
-  at the declared revisions, including the missing Ghostel native module.
-  Start again with the installed packages and reload once. Check that both
-  paths leave installed revisions alone and that the grammar installer and
-  theme still work through their own entry points.
+- Read the combined Elisp and use applicable existing checks. Use normal
+  Emacs 31.1 startup with a disposable active init to exercise package
+  installation and `after-init-hook`. Check the VC descriptors and the files
+  actually loaded on first startup and a cold restart, with competing built-in
+  or archive copies present. Check that startup installs a missing Ghostel
+  module and reload reuses a compatible module and installed revisions. Try a
+  mismatched VC checkout and verify the error and unchanged checkout.
+- Compare the active init bytes before and after startup, including after
+  `after-init-hook`, and after `config/reload`. Exercise the reload while
+  a dependency still needs installation to reach the immediate save path.
+  A plain `-Q -l` load can miss writes to the active init. Check that the
+  grammar installer and theme work through their own entry points.
 - Check renamed commands and effective keys in Evil normal, visual, and
   insert state, Ghostel input modes, Magit, Dired, completion, Org capture,
   and Markdown. Verify the fast/verbose pairs, two-key leaves, global/Super
   keys, native bindings, the full current-file copy keys, picker list entry
-  points, and the removal of gptel keys. Check that completion-backed pickers
-  use the active backend and native views retain their own selection behavior.
+  points, and the removal of gptel keys. Check the active backend in ordinary
+  pickers and preserve the native views' selection behavior. With Ivy active,
+  verify native Consult for Isearch history, project-scoped lines, managed-note
+  search, and remote rg. Check that the next ordinary picker still uses Ivy.
 - Exercise both completion stacks, native completion-in-region, cancellation,
   preview restoration, picker toggling, remote routing, Markdown editing,
   and successful and failed text delivery with disposable resources.
@@ -1269,11 +1335,12 @@ Status: not started. The current deliverable is the reviewed plan.
 
 **Completion criteria**
 
-Phase 2 starts once the combined `init.el` starts and reloads, missing
-dependencies install at their declared revisions, the old runtime modules and
-installer have no remaining callers, and the preserved commands and pane keys
-work. Record which existing checks and disposable probes ran and what remains
-unverified.
+Phase 2 starts once the combined `init.el` starts and reloads unchanged,
+missing dependencies install, and the pinned libraries load from the verified
+commits on first startup and cold restart. Mismatched VC checkouts produce a
+clear error and stay intact. The old runtime modules and installer have no
+remaining callers, and the preserved commands and pane keys work. Record
+which existing checks and disposable probes ran and what remains unverified.
 
 ### Phase 2 - Complete resource commands and marked operations
 
@@ -1305,19 +1372,25 @@ Status is not started. Begin after validating Phase 1.
    invocation. Preserve typed identities through Embark single and aggregate
    dispatch and leave unrelated collections on their native bindings.
 4. Complete the bound single-item and marked operations in the command
-   inventory. Worktree move uses unforced Git operations with the destination
-   inside the original project container and outside `.bare`. Removal keeps
-   the branch, notes, and tasks. Update only the affected checkout context
-   and exact remembered roots. Keep the branch-derived path and initial
-   orphan prompt in single worktree creation. Preserve project creation's
-   existing failure cleanup.
+   inventory. Worktree move uses unforced Git operations. Use canonical
+   containment and current Git registrations to require an unused destination
+   inside the original project container and outside `.bare` and registered
+   checkouts. Removal keeps the branch, notes, and tasks. Update only the
+   affected checkout context and exact remembered roots. Keep the
+   branch-derived path and initial orphan prompt in single worktree creation.
+   Preserve project creation's existing failure cleanup. Reject stale task
+   snapshots at the action boundary and use `g r` to rebuild them. Keep the
+   existing task review, per-item checks, and partial-failure reporting.
 5. Add real Embark Collect from the supported file, buffer, search, terminal,
-   window, tab, review, and Roam commands. Retain Dired and grep export on
-   `C-c C-o` and put `C-q` in the native zmx list. Native zmx list `RET`
-   and `o` open existing sessions only. Check the session's captured backend
-   for activity before using any cached frontend. Local Ghostel stop applies
-   only to local PTYs. Preserve separate commands for stopping persistent
-   sessions, killing buffers, and closing panes.
+   window, tab, review, and Roam commands. Use the owned Dired file rows and
+   Swiper source rows above. Keep Dired, grep, and Ivy Occur exports on
+   `C-c C-o` and put `C-q` in the native zmx list. For native zmx List
+   and Collect `RET` and `o`, check the exact name on its captured local or
+   TRAMP route before opening or using a cached frontend. Reject a session
+   absent at the check and keep the package's existing attach path with its
+   check-to-attach limit. Local Ghostel stop applies only to local PTYs.
+   Preserve separate commands for stopping persistent sessions, killing
+   buffers, and closing panes.
 6. Add marked review send and delete. Retain buffer objects for non-file
    sources and queue IDs for annotations. Keep `r s` for sending the entire
    queue and preserve single annotation creation from a region or hunk.
@@ -1330,9 +1403,11 @@ Status is not started. Begin after validating Phase 1.
    interactive entry points for the current context, single typed rows, and
    explicitly marked rows. Copy file paths relative to the originating
    buffer's `default-directory` or active project directory, using the active
-   managed worktree or the stock project root as applicable. Resolve the base
+   managed worktree or the stock project root as applicable. Resolve local bases
    through the existing context readers without changing tab or buffer state.
-   Report missing context and incompatible local or TRAMP locations before
+   Use only an already captured root for a remote project. Apply the local
+   filesystem case rule and case-sensitive lexical TRAMP comparison specified
+   above. Report missing bases and incompatible local or TRAMP locations before
    copying. Derive each identifier from its existing resource data. Offer
    names and existing IDs that identify the resource for the user, and keep
    internal row identity within selection and dispatch. Do not create Org IDs
@@ -1362,18 +1437,37 @@ Status is not started. Begin after validating Phase 1.
   the original scope, and the bindings of an unrelated native collection.
 - Use disposable Git and Org fixtures for active/archive lists, single
   lifecycle actions, and actions on marked existing resources. Check
-  shared/private scope, exact remembered roots, worktree destinations,
-  branch-derived checkout paths, initial orphan creation, branch retention,
-  modified buffers and processes, and failed project creation cleanup. Check
-  task capture abort/finalize, TODO logging, overlapping subtrees, and
-  buffer-local context.
+  shared/private scope, exact remembered roots, branch-derived checkout
+  paths, initial orphan creation, branch retention, modified buffers and
+  processes, and failed project creation cleanup. Move to an unused nested
+  path outside all checkouts and verify a move into a registered checkout
+  is rejected with the source and remembered roots intact. Check task capture
+  abort/finalize, TODO logging, overlapping subtrees, and buffer-local context.
+- Collect active and archived tasks. In separate attempts, edit a heading in
+  its buffer and remove a selected heading on disk before Auto Revert. Verify
+  old rows require refresh for open, copy, and mutation. Check actions after
+  `g r` and a successful marked mutation on multiple tasks from one source.
 - Check duplicate destinations, cancellation before effects, and an error after
   one successful item in a marked action. Verify its partial results and report.
   Exercise native file operations with spaces, literal `$`, local and TRAMP
-  paths, live visiting buffers, and occupied destinations.
+  paths, live visiting buffers, and occupied destinations. Collect a Dired
+  listing containing both a literal `$NAME` file and its sibling `expanded`,
+  with `NAME=expanded`. Check that `RET`, copy, and marked file actions use the
+  exact selected paths.
+- Under Ivy, use `C-q` and `C-c C-o` from current-buffer and incremental
+  `swiper-isearch` and all-buffer `swiper-all`. Check that Collect `RET`
+  and source copy resolve exact matches, including identical display text at
+  different positions in a buffer or across buffers. Check that `C-c C-o`
+  still opens Ivy Occur.
 - Check full and relative path text for a visiting buffer and typed file rows.
-  Exercise a different `default-directory`, a managed worktree, a stock project
-  root, same-connection TRAMP paths, and incompatible local and remote bases.
+  Exercise a different `default-directory`, a managed worktree with and
+  without a valid tab checkout, and a stock project root. On a case-sensitive
+  filesystem, use base `/repo/Dir/` and file `/repo/dir/$NAME` with
+  `read-file-name-completion-ignore-case` enabled and expect
+  `../dir/$NAME`. Check same-connection TRAMP with a captured root and
+  differently cased components, mismatched local and remote bases, different
+  connections or hops, and an uncached remote root. Verify that these copies
+  make no remote requests.
   Copy project names, task titles, existing Org IDs, and the other fields in the
   command inventory. Verify that typed actions use the selected resource when
   display names collide. Check that one and multiple marks produce one kill-ring
@@ -1383,9 +1477,12 @@ Status is not started. Begin after validating Phase 1.
   context, resource data, or Org ID properties.
 - Rename, close, or replace buffers, panes, and tabs after collecting them.
   Verify actions use the original resources, reject stale rows, and retain an
-  ordinary pane. In isolated terminal sessions, switch zmx backends, stop a
-  collected session while a frontend is cached, and verify native and Collect
-  open cannot recreate it. Verify local Ghostel stop excludes persistent
+  ordinary pane. In disposable sessions on default local and TRAMP zmx
+  routes, use the same name on both routes and change the invoking context.
+  Check that native List and Collect open use the captured route. Stop one
+  session before opening while its frontend is still cached. Verify both
+  views reject the stale row without reusing the frontend or recreating an
+  already absent session. Verify local Ghostel stop excludes persistent
   frontends and marked sends use one reviewed payload and the selected targets.
 - Verify selected annotation send prompts once, sends in order, and removes
   only delivered IDs. Check failure, quit, unmarked/new items, and a killed
