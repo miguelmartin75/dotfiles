@@ -11,15 +11,25 @@ text delivery, and review workflows.
 Name public functions by `entity/operation`. Name selection commands
 `picker/<entity>/list`, with narrower scopes before `/list`, as in
 `picker/buffer/context/list` and `picker/file/hierarchical/list`. Use the
-active completion backend for matching in pickers and `C-q` for Collect.
+active completion backend for completion-backed pickers and `C-q` for Collect.
+Keep existing selectable views where they carry useful structure, such as the
+zmx session table, review annotations, and Evil marks and jumps.
 Keep resource actions under their own namespaces, such as `project/open`,
 `buffer/rename`, and `term/zmx/delete`. Keep ripgrep under `search/rg/`. Names
 and key sequences can have different depths.
 
+Use one public `picker/<entity-or-scope>/list` command per selection workflow.
+Do not also expose `<entity>/list` for the same UI. Keep raw data functions
+separate with names such as `worktree/project/registered-paths` or
+`picker/buffer/project/candidates`. An interactive list can choose/open a row,
+show an established view, or open typed Collect. An action such as
+`project/open` acts on an exact target and may use the picker when invoked
+without one. Collect is an action on a list, not another name for that list.
+
 Give every user-facing operation an interactive command and a documented key,
 including List, Restore, and Collect. Keep data enumerators, process callbacks,
 validators, and setup hooks as functions. For example,
-`picker/worktree/list` opens the worktree list, using `worktree/list-project`
+`picker/worktree/list` opens the worktree list, using `worktree/project/registered-paths`
 for data.
 
 Keep all 14 fast shortcuts and add the entity fallbacks below. Fit ordinary
@@ -195,6 +205,7 @@ where applicable.
 | Windows | Split/select/resize/swap/zoom/close | Layout list and Collect, and close marked panes while keeping one ordinary pane |
 | Tabs | Native create/select/rename/close, no explicit owned List command | List/Collect/CRUD using stable frame-scoped tab identity |
 | Review annotations | Region/hunk creation, list view, row edit/delete, whole-queue send | Collect by annotation ID, marked delete/send |
+| Kill-ring entries | Backend history selection with duplicate/removal limitations | One owned history source, exact-entry yank/edit/delete/copy, marked delete/copy, no Create Kill Ring operation |
 | General Roam nodes | Capture/open/link/edit/refile, no explicit owned List/delete surface | Scoped List/Collect/create/edit/delete with separate file-node and heading-node behavior |
 | Search, completion, code, diagnostics, help, and view | Interactive workflows and navigable results | Keep workflow commands bound and collect results where applicable |
 
@@ -259,6 +270,9 @@ enable their support modes.
 | `select-context-buffer` | `picker/buffer/context/list` | `,` | Keep, add `b ,` |
 | `select-all-buffers` | `picker/buffer/open/list` | `.` | Keep, add `b .` |
 | `copy-current-file-path` (unprefixed) | `buffer/copy-file-name` | `f y` | Keep, add `b y` |
+| New | `buffer/copy-file-name-relative-to-directory` | No | `b Y` |
+| New | `buffer/copy-file-name-relative-to-project` | No | `b P` |
+| New | `buffer/copy-identifier` | No | `b I`, owned buffer action `w` |
 | `set-default-directory-to-project-root` | `buffer/use-project-root` | `f r` | Keep |
 | `set-default-directory-to-current-file` | `buffer/use-file-directory` | `f d` | Keep |
 | `region-to-some-buffer` (unprefixed) | `buffer/copy-region-to-scratch` | No | Visual `b R` |
@@ -268,8 +282,12 @@ enable their support modes.
 | Native kill operation | `buffer/delete` | No owned key | `b k`, collection `d` |
 
 `buffer/copy-file-name` copies the full `buffer-file-name`, including its
-directory, to the kill ring. Preserve the current message for a buffer without
-a file. It remains an interactive command on both `SPC f y` and `SPC b y`.
+directory, to the kill ring, then reports `Copied file path: %s`. With no file,
+only report `Current buffer is not associated with a file.` and do not change
+the ring. It remains an interactive command on both `SPC f y` and `SPC b y`.
+The relative commands use the invoking buffer's `default-directory` or its
+active project checkout/root. Their bases and failure behavior are specified
+under Copying identifiers and file paths below.
 
 #### Completion
 
@@ -324,6 +342,10 @@ a file. It remains an interactive command on both `SPC f y` and `SPC b y`.
 | `search-ripgrep-region-or-symbol` | `search/rg/region-or-symbol` | `s w`, menu `w` | Keep |
 | `search-ripgrep-menu` | `search/rg/menu` | `s G`, `s W` | Keep as commands |
 | `search-rg-export` | `search/rg/session/export-to-grep` | Ivy rg-local `C-q`, `C-c C-o` | `C-c C-o`, use `C-q` for Collect |
+
+Remove the configuration's Swiper and Swiper-All `C-q` overrides to
+`ivy-occur`, so both inherit the configured Embark Collect binding. Keep
+their existing `C-c C-o` Ivy Occur export.
 
 #### Projects and index
 
@@ -477,7 +499,8 @@ Gptel declaration and settings. Keep Codex and the terminal send commands.
 | `send-markdown-fenced-code-to-last-target` | `send/markdown-fenced-code-to-last-target` | Markdown `o RET`, `t b` | Keep |
 | `send-markdown-fenced-code-to-target` | `send/markdown-fenced-code` | Markdown `t B` | Keep |
 | Native `term-sessions-list` | `picker/term/zmx/list` | `q l` | Keep native List, use existing-only open on `RET` and `o` |
-| New | `picker/term/zmx/collect` | No | `q L`, zmx List `C-q` |
+| New | `term/zmx/collect` | No | `q L`, native zmx list `C-q` |
+| New | `term/zmx/open` | Native list uses open-or-create | Native list and owned Collect `RET`/`o`, existing-only selector from M-x |
 | New | `picker/term/ghostel/list` | No | `q G`, direct live-terminal Collect |
 | New | `term/zmx/create` | Only combined open/create route | `q n` |
 | Native stop adapter | `term/zmx/delete` | Native actions available | `q d`, zmx action `d` |
@@ -505,7 +528,7 @@ link where the selected target supports them.
 | `annotations-delete` | `review/delete` | Review-local `d` | Keep, collection `d` |
 | `annotations-refresh` | `review/refresh` | Review-local `g` | Keep |
 | `annotations-send` | `review/send` | Review-local `s` | Keep |
-| New | `picker/review/collect` | No | `r L`, review-local `C-q` |
+| New | `review/collect` | No | `r L`, review-local `C-q` |
 | New | `review/delete-marked` | No | Review collection `A d` |
 | New | `review/send-marked` | No | Review collection `A s` |
 
@@ -529,6 +552,153 @@ Keep all other window and tab bindings, including `w z` for
 `delete-other-windows`, `w x` for window-state swap, Winner, Super tab navigation,
 and `w t [/]`. `T` provides shallow resource operations without removing those
 fallbacks.
+
+### Kill-ring history
+
+The kill ring is one existing history collection. Its entries are the items
+users select, yank, edit, delete, and copy. There is no Create Kill Ring or
+Delete Kill Ring operation, and no new persistent entry-ID scheme.
+
+| Command | Binding | Behavior |
+| --- | --- | --- |
+| `picker/kill-ring/list` | Existing `s k` | Show history with the active matching backend, `RET` yanks into the original editing buffer, `C-q` collects |
+| `kill-ring/yank-entry` | Owned entry `RET` or action `o` | Yank one exact entry with native yank properties and rotation state |
+| `kill-ring/edit-entry` | Owned action `e` | Edit one captured entry, revalidating it after the prompt |
+| `kill-ring/delete-entries` | Owned action `d` or marked `A d` | Remove only the selected entries and repair the yank pointer |
+| `kill-ring/copy-entries` | Owned action `w` or marked `A w` | Copy full original text with one `kill-new` |
+
+Use one owned source/category for both completion stacks. The pinned Consult
+reader hides duplicate entries, the pinned Counsel reader removes blank and
+duplicate entries from the ring on entry, and stock Embark deletion can leave
+the yank pointer detached. Those readers are not suitable as-is for exact
+entry editing and marked deletion.
+
+Capture each original list cell and its original string, and use distinct
+display candidates even when texts are equal. Before acting, check that the
+cell still belongs to `kill-ring` and still holds that string. Do not identify
+an entry by truncated display text or by its current numeric position. After
+deletion, point `kill-ring-yank-pointer` at a surviving tail, or nil for an empty
+ring. Editing and deleting history do not publish new clipboard text. Yank
+must target the original live editing context, not the Collect buffer. Keep
+yank and edit single-entry operations, with marked delete and copy.
+Set yank rotation from the validated original cell, not a search for the first
+entry with equal text.
+
+### Copying identifiers and file paths
+
+Copy means `kill-new`: the kill ring and Emacs's configured clipboard hook.
+It does not insert text in a destination buffer. Copying is read-only with
+respect to projects, files, notes, IDs, sessions, and editor context.
+
+#### File-path copies
+
+- `buffer/copy-file-name` preserves the exact current `buffer-file-name` on
+  `f y` and `b y`.
+- `buffer/copy-file-name-relative-to-directory` on `b Y` uses the invoking
+  buffer's `default-directory`.
+- `buffer/copy-file-name-relative-to-project` on `b P` uses the active managed
+  checkout, including when invoked from a managed note, or the native project
+  root for an unmanaged project. Resolve a visiting code file's enclosing
+  checkout first using `project/resolve-location`. Otherwise reuse the tab's
+  checkout only after verifying that it belongs to the resolved project.
+  If neither provides a checkout, use `worktree/select` to ask for a registered
+  checkout for this invocation without storing the choice. Do not call
+  `worktree/require-current`, which updates tab context. No usable checkout or
+  native project means an error before copying. Copy never changes the active
+  project, worktree, or remembered-project index.
+
+Use `file-relative-name` with the explicit base. Allow `..` for a file outside
+that base. Preserve literal filenames, including `$`, rather than applying
+environment substitution or canonicalizing the original visited path. Reject
+incompatible local/remote or remote-hop contexts before relativizing. In a
+compatible context, prefix a tilde-leading literal relative result with `./`
+before checking that the final result is relative. Reject a result that is
+still absolute. Do not silently copy an absolute path when relative copy was
+requested.
+
+#### Entity copy commands
+
+Normal invocation copies the default value. A prefix argument offers the
+available fields. Explicitly requested unavailable fields fail before copying.
+Each command supports the current context, a typed selected row, and a marked
+selection where the field applies. Native upstream view keys are preserved.
+
+| Entity | Command and direct key | Default value | Other available fields |
+| --- | --- | --- | --- |
+| Project/index entry | `project/copy-identifier`, `p y` | `scope/name` | Bare name, exact code/notes root, stored index root for an index entry |
+| Worktree | `worktree/copy-identifier`, `W y` | Checkout path | Attached branch name, existing branch ref |
+| Managed note | `note/copy-identifier`, `n y` | Note file path | Relative note path, Org title, existing file-level Org ID |
+| Roam node | `note/roam/copy-identifier`, `n Y` | Existing Org ID | Title, file path, heading locator, `id:` link |
+| Task | `task/copy-identifier`, `t y` | Clean heading title | File plus outline path and live line, existing heading-local ID or `id:` link |
+| File | `file/copy-identifier`, `f i` | Exact path | Basename, directory-relative or project-relative path |
+| Buffer | `buffer/copy-identifier`, `b I` | Live buffer name | Visiting filename when present |
+| zmx session | `term/zmx/copy-identifier`, `q y` | Session name | Backend label, original backend directory, existing Org link |
+| Standalone Ghostel | `term/ghostel/copy-identifier`, `q Y` | Live buffer name | Terminal title, directory |
+| Window | `window/copy-identifier`, `w y` | Displayed buffer name | Current pane position, visiting filename |
+| Tab | `tab/copy-identifier`, `T y` | Current tab label | Frame-local position, an existing meaningful session token |
+| Annotation | `review/copy-identifier`, `r y` | Queue ID | Captured source and line range |
+| Search/Imenu result | `search/copy-identifier`, `s y` | Source location | Symbol label or matched text when supplied |
+| Evil mark | `mark/copy-identifier`, marks-view `C-c w` | Mark character | File/buffer and location |
+| Evil jump | `jumplist/copy-identifier`, jumps-view `C-c w` | Source location | Native file and character position |
+| Command | `command/copy-identifier`, owned command action `w` | Lisp symbol name | No artificial ID |
+| Search-history entry | `search/history/copy-entry`, owned history action `w` | Original query | Literal/regexp kind when present |
+| Kill-ring entry | `kill-ring/copy-entries`, owned entry action `w` | Full original text | No timestamp or persistent ID |
+| Bibliography record | `citation/copy-identifier`, `o K`, citation action `w` | Citekey | DOI/URL only when present in the record |
+
+Use owned action-menu `w` for single and marked copy. Keep native `w`/`y`
+meanings in Dired and term-sessions views. Add source-view `C-c w` when an owned
+adapter is needed instead of replacing a native key. For typed file rows,
+action `W` copies relative to the source directory and `P` relative to the
+active project. Register copy adapters as Embark multitarget actions so exact
+candidate payloads survive single and marked dispatch.
+
+The copy payload is a readable existing field, not the internal object used to
+validate selection. Never create Org IDs, add permanent UUIDs, rename a
+resource, query the network, or write an Org/Roam database just to copy a value.
+Tasks without IDs still support title and locator copy. An explicit ID request
+does not call `org-id-get-create`.
+For Consult and Swiper locations, derive file/buffer coordinates from the
+original source marker or point. A displayed visual row number is not
+necessarily the physical source line.
+
+Resolve the complete selected set before calling `kill-new` once. Join marked
+values with newlines in displayed row order, deriving that order from the
+marked row bounds rather than assuming Embark's mark order is display order.
+Use one captured source context for relative paths. No marks, stale resources,
+missing fields, incompatible bases, or quit during resolution leave the ring
+unchanged. This does not promise rollback after the platform clipboard hook
+itself fails, because native `kill-new` has already updated the ring then.
+
+### Remaining configured entities
+
+The final coverage review includes all entity groups exposed by this
+configuration. It does not turn every upstream Emacs capability into another
+configuration-owned CRUD subsystem.
+
+| Entity/workflow | Disposition |
+| --- | --- |
+| Project index and active/archive resources | Covered by exact stored roots, typed pickers, CRUD, and marked actions |
+| Worktrees, managed notes/tasks, files, buffers, terms, windows, tabs, review | Covered above, including identifier copy |
+| Kill-ring entries | Add the owned history picker and exact-entry operations above, no collection creation |
+| Marks and jumplist | Keep `m`/`s m` and `j`/`s j` listing/navigation, add scoped Collect/copy using their actual mark or jump locations |
+| Recent files and Isearch history | Keep `f o` and `?`/`s h` as scoped pickers, copy the exact path/query, distinguish forgetting history from deleting a file |
+| Capture templates and note stores | Existing capture-menu keys and fixed shared/private scope remain, no new template/store lifecycle |
+| Journals, reflections, life | Existing Org documents with capture/refile, add existing-only open commands below |
+| Bibliography/citations and Scholar results | Bind the configured native entry points, preserve native result actions, copy real citekeys |
+| Project shell-command catalog | Keep `q c`, labels and shell commands remain user configuration, no marked shell-command execution |
+| Code symbols, Xref, diagnostics, Dape, Git/hunks, help, fonts/view | Keep native interactive workflows and result views, no fabricated CRUD for settings or queries |
+| Registers, generic minibuffer history, frames/bookmarks | Native functionality without an owned management surface in this config, no extra subsystem |
+
+Bind the existing research commands directly: `org-ref-insert-cite-link` on
+`o b`, `org-ref-open-pdf-at-point` on `o p`, `org-ref-open-url-at-point` on
+`o u`, and `gscholar-bibtex` on `o S`. Preserve Scholar's native display,
+write/append, and BibTeX-copy actions. `citation/copy-identifier` on `o K`
+copies citekeys from the current bibliography or selected citation.
+
+Add `org/journal/open` on `o j`, `org/reflections/open` on `o w`, and
+`org/life/open` on `o l`. These visit an existing resolved file without creating
+the capture directories/headings or changing note-store scope. Their absence
+is reported without creating data. Keep `o J` for refile-to-journal.
 
 ### Tmux-style pane behavior
 
@@ -561,7 +731,7 @@ and hooks. Keep retained functions public.
 
 | Current helper | Bound command | Behavior |
 | --- | --- | --- |
-| `select-project-buffer` | `picker/buffer/project/list`, `b p` | List this project's buffers and files through the active completion backend without changing the saved scope of `b b`. Keep `picker/buffer/project/read` for the existing Ivy selection path. |
+| `select-project-buffer` | `picker/buffer/project/list`, `b p` | Promote the existing project buffer/file reader to a command. Reuse it from the Ivy project branch of `b b`. Preserve the native `b b` Consult branch's buffers/recent-files scope instead of silently expanding it to all project files. |
 | `project-scaffold` | `project/notes/initialize`, `p N` | Select an active managed project, validate and confirm its paths, and create its missing notes directory and overview using `project/notes/scaffold`. This also works for projects already in the index with missing notes. |
 | `work-roam-select-store` | `note/roam/activate-store`, `n A` | Prompt for a store and activate and sync it without requiring node selection. Preserve the active capture check. |
 | `project-set-org-title` | `org/document/set-title`, Org-local `o T` | Prompt for a single-line title in the current Org buffer and leave saving to the usual buffer command. Keep the explicit title argument for existing mutation callers. |
@@ -577,7 +747,7 @@ Terminal readers and constructors stay behind list, open, create, and split.
 | --- | --- |
 | `finish-client-edit` | `config/server/finish-client-edit` |
 | `update-write-mode-line-scale` | `view/writing/update-mode-line-scale` |
-| `search-project-buffers` | `buffer/project/list` |
+| `search-project-buffers` | Inline its stock `project-buffers` call into its only line-search caller |
 | `search-project-buffer-candidates` | `picker/buffer/project/candidates` |
 | `configure-ivy-minibuffer-map` | `completion/ivy/configure-minibuffer-map` |
 | `configure-ivy` | `completion/ivy/configure` |
@@ -663,7 +833,7 @@ suffix. File-picker readers return prompt outcomes.
 | `project-valid-code` | `project/code/require-container` |
 | `project-find-container` | `project/find-container` |
 | `project-known-roots` | `project/index/remembered-roots` |
-| `project-known` | `project/index/remembered-containers` |
+| `project-known` | `project/index/managed-roots` |
 | `project-remember-root` | `project/index/remember-root` |
 | `project-forget-root` | `project/index/forget-root` |
 | `project-set-context` | `project/context/set` |
@@ -719,8 +889,8 @@ mutation code.
 | Current helper | Target function |
 | --- | --- |
 | `project-check-worktree` | `worktree/check` |
-| `project-git-worktrees` | `worktree/list-from-git` |
-| `project-worktrees` | `worktree/list-project` |
+| `project-git-worktrees` | `worktree/git/registered-paths` |
+| `project-worktrees` | `worktree/project/registered-paths` |
 | `project-enclosing-worktree` | `worktree/find-enclosing` |
 | `project-worktree` | `worktree/current` |
 | `project-read-worktree` | `picker/worktree/read` |
@@ -875,6 +1045,7 @@ archived notes and tasks.
 | Tasks | Open, rename/state, archive/restore, delete | Live heading markers, normalize overlapping subtree selection |
 | Files | Open, delete, copy/move to common destination, individually prompted rename | Exact local/TRAMP path and native file/buffer behavior |
 | Buffers | Open, save, kill, individually prompted rename | Original live buffer object and native modified/process queries |
+| Kill-ring entries | Delete or copy marked entries, yank/edit one exact entry | Original ring cells and strings, valid yank pointer, full original text |
 | zmx sessions | Existing-only attach, confirmed stop, deliberate shared send/link operations | Backend directory and session name |
 | Local Ghostel | Select, close views, confirmed PTY/buffer stop, individually prompted display-name rename | Original buffer/process pair, standalone PTYs only for stop |
 | Windows | Select and close marked views | Current frame/tab and live window objects, retain an ordinary pane |
@@ -1003,23 +1174,41 @@ Tmux defines the brace keys and swap behavior in these sources.
   `picker/<entity-or-scope>/list`. Put scope before the operation, as in
   `picker/file/hierarchical/list`, `picker/file/project/list`,
   `picker/buffer/context/list`, and `picker/project/archive/list`. The command
-  lists candidates through the active backend, which may use fuzzy matching.
-  Use `C-q` for Embark Collect. Keep file picker backends under `picker/file/`
+  uses its completion backend when completion-backed, or retains its existing
+  selectable view or direct typed snapshot. Use `C-q` for Embark Collect from
+  supported views. Keep file picker backends under `picker/file/`
   and resource actions under their entity, such as `project/create`. Keep
   `term/` and `search/rg/` for their workflows.
 - Preserve the fast keys, common two-key commands, and verbose fallbacks
   regardless of command name depth. Keep `j` and `s j` bound to
   `picker/jumplist/list`.
 - Use existing tests and disposable data for validation. Leave test files and
-  live user projects, notes, terminals, and sessions untouched. Commit the
-  integrated implementation and push `master` after validation and review.
+  live user projects, notes, terminals, and sessions untouched. The planning
+  task commits and pushes only this document on `master`. Runtime implementation
+  remains unstarted for review. Exclude the unrelated `common/config/.codex/AGENTS.md`
+  edit from the commit. Future implementation must be validated and reviewed
+  before it is published.
   Work directly on the repository without creating a pull or merge request.
+
+### Planning checks
+
+- The outline accounts for all 322 named configuration functions in the source
+  snapshot, including explicit removals and promotions. The 14 fast leader
+  shortcuts have documented fallbacks.
+- Subagent reviews checked resource coverage, helper promotions, selection
+  naming, file-copy bases, identifier fields, kill-ring entry behavior, and
+  state-specific bindings against the current source and pinned packages.
+- Disposable package probes established the Collect mark-precedence defect,
+  duplicate kill-ring behavior, clipboard-hook ordering, and relative-path
+  context limitations. No live user resources were mutated.
+- Runtime changes are not implemented by this planning task. The checks in the
+  phases below remain required before declaring the implementation complete.
 
 ## Implementation phases
 
 ### Phase 1 - Consolidate startup, names, and existing keys
 
-Status: in progress.
+Status: not started. The current deliverable is the reviewed plan.
 
 **Actions**
 
@@ -1042,9 +1231,10 @@ Status: in progress.
    named commands. Make setup-only Markdown key installation a function.
 4. Name all picker entry points `picker/<entity-or-scope>/list`. Put scopes
    before `list`, as in `picker/buffer/context/list` and
-   `picker/project/archive/list`. Keep existing quick selection behavior and
-   use the active backend's matching, including fuzzy matching where
-   supported. Keep picker-specific helpers with the selection they support,
+   `picker/project/archive/list`. Keep existing quick selection behavior,
+   backend matching, and selectable native views. Do not add a second
+   `<entity>/list` UI command or confuse a data enumerator with a picker.
+   Keep picker-specific helpers with the selection they support,
    such as `picker/file/fzf/session/...`, and resource actions under the
    resource's namespace.
 5. Keep all 14 single-key leader commands and add their verbose fallbacks.
@@ -1068,8 +1258,8 @@ Status: in progress.
   insert state, Ghostel input modes, Magit, Dired, completion, Org capture,
   and Markdown. Verify the fast/verbose pairs, two-key leaves, global/Super
   keys, native bindings, the full current-file copy keys, picker list entry
-  points, and the removal of gptel keys. Check that the picker uses the
-  active backend's matching.
+  points, and the removal of gptel keys. Check that completion-backed pickers
+  use the active backend and native views retain their own selection behavior.
 - Exercise both completion stacks, native completion-in-region, cancellation,
   preview restoration, picker toggling, remote routing, Markdown editing,
   and successful and failed text delivery with disposable resources.
@@ -1152,6 +1342,12 @@ Status is not started. Begin after validating Phase 1.
    integration. An error or quit during resolution leaves the kill ring and
    clipboard untouched. These commands leave resources and their data as they
    found them.
+8. Implement the exact-entry kill-ring source and its yank/edit/delete/copy
+   commands, preserving `s k`. Validate original list cells and strings and keep
+   the yank pointer on a surviving tail. Add the configured research keys,
+   citekey copy, and existing-only journal/reflections/life opens specified in
+   the entity coverage section. Keep their native workflows instead of adding
+   new bibliography, capture-template, or store CRUD.
 
 **Validation**
 
@@ -1196,6 +1392,13 @@ Status is not started. Begin after validating Phase 1.
   non-file source buffer. For Roam, check file and
   heading deletion, file-only refile, overlapping rows, store and capture
   boundaries, destination collisions, and database and Org ID refresh.
+- In a disposable kill ring, include duplicate text and blank entries. Check
+  that listing does not modify history, exact-row edit/delete does not affect
+  equal siblings, marked copy/delete uses only the selected cells, stale rows
+  reject, and the yank pointer remains valid after deleting its current entry
+  or the entire ring. Yank into the original editing buffer with native yank
+  state, prefix, and text-property behavior. Check citation keys and native
+  research entry points without inventing IDs or writing data during copy.
 - Run final Emacs startup and reload checks, exercise both completion stacks
   and the preserved aliases, and check new picker lists, CRUD, and actions on
   marked rows. Use existing checks and disposable probes. Leave the test
@@ -1209,6 +1412,7 @@ resources. Full and relative path copy and entity identifier copy work from
 their documented contexts. Marked copy writes one entry after every selected
 value resolves. Existing aliases, package revisions, and stored formats are
 preserved. Record phase status, checks, and remaining validation limits.
-Review the diff for scope, then commit and push the planned changes to `master`.
-Exclude the unrelated `.codex/AGENTS.md` edit.
+Review the diff for scope. Publish runtime changes only when the instructions
+for that execution authorize publication. The current commit-and-push task
+publishes this plan only. Exclude unrelated edits.
 
