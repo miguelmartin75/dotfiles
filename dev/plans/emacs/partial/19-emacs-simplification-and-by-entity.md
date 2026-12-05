@@ -2,9 +2,9 @@
 
 ## Execution history
 
-Current classification: `planned`.
+Current classification: `partial`.
 
-No implementation commits. Work has yet to start.
+Phase 1 is in progress. No implementation commits yet.
 
 ## Complete target outline
 
@@ -1259,7 +1259,7 @@ Tmux defines the brace keys and swap behavior in these sources.
 
 ### Phase 1 - Consolidate startup, names, and existing keys
 
-Status: not started. The current deliverable is the reviewed plan.
+Status is in progress.
 
 **Actions**
 

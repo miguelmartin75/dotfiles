@@ -79,6 +79,16 @@ guidelines, and personal skills under `~/.codex/`. Language guidance is selected
 by the installed `~/.codex/AGENTS.md`. Codex hooks are intentionally not
 installed.
 
+### Emacs
+
+Start Emacs 31.1 after applying the common configuration. The first startup
+installs missing packages and the Ghostel native module. Install the pinned
+Tree-sitter grammars separately with
+`emacs --batch -Q -l ~/.config/emacs/install-tree-sitter-grammars.el`.
+
+Use `SPC h E` to open the active init and `SPC h R` to reload it. In the
+init buffer, Outline headings group the configuration by workflow.
+
 ## Commands
 
 ### Push
