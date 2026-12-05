@@ -86,8 +86,24 @@ installs missing packages and the Ghostel native module. Install the pinned
 Tree-sitter grammars separately with
 `emacs --batch -Q -l ~/.config/emacs/install-tree-sitter-grammars.el`.
 
-Use `SPC h E` to open the active init and `SPC h R` to reload it. In the
-init buffer, Outline headings group the configuration by workflow.
+Use `SPC h E` to open the active init and `SPC h R` to reload it.
+Outline minor mode folds the `;; SECTION:` headings in the init buffer.
+
+Use `SPC p l`, `SPC W l`, `SPC n l`, and `SPC t l` to list projects,
+worktrees, notes, and tasks. In supported pickers, `C-q` collects the results
+in Embark. In that view, use `RET` to open a row, `a` for its actions, `m`
+to toggle a mark, `A` for actions on marked rows, and `g r` to refresh.
+
+Use `SPC f y` to copy the visiting file's full path or the file at point in
+Dired. Dired also supports `C-c w`. Use `SPC b y` to copy the buffer name,
+`SPC b Y` for a path relative to the buffer directory, and `SPC b P` for a path
+relative to the project or managed checkout. Use `SPC o y` to copy a citekey
+and `SPC r y` to copy a review annotation's queue ID. In the review list,
+`C-c w` copies the ID at point. In an owned action menu, `w` copies an identifier.
+
+Language servers are optional. Use `SPC c l` in a source buffer to start Eglot
+with the installed server for that project. Programs started from Emacs
+inherit `EDITOR=emacsclient` and the `main` server socket name.
 
 ## Commands
 

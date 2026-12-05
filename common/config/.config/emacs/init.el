@@ -1,9 +1,10 @@
-;;; Bootstrap and environment  -*- lexical-binding: t; -*-
+;;; init.el  -*- lexical-binding: t; outline-regexp: ";; SECTION: \\|("; -*-
+
+;; SECTION: Bootstrap and environment
 ;; Fresh machines require Emacs 31.1+ with modules and native Tree-sitter, Git,
 ;; a C/C++ compiler and linker, ripgrep (`rg'), fd, zmx, aspell, multimarkdown,
-;; LaTeX, dvisvgm, and the selected language servers: clangd, rust-analyzer,
-;; lua-language-server, ty, typescript-language-server, zls, nimlangserver, and
-;; ols.  Difftastic (`difft') is optional and enables structural Magit diffs.
+;; LaTeX, and dvisvgm.  Difftastic (`difft') is optional and enables structural
+;; Magit diffs.  Language servers are optional and Eglot starts on demand.
 ;; Graphical Emacs also requires JetBrains Mono and Symbols Nerd Font Mono.  The
 ;; macOS provisioner installs Symbols Nerd Font Mono; other systems must install
 ;; the same font family through their system font installation path.
@@ -11,21 +12,25 @@
 ;; After linking this profile into ~/.config, install Tree-sitter grammars with:
 ;; emacs --batch -Q -l ~/.config/emacs/install-tree-sitter-grammars.el
 
-(require 'package)
+(require 'use-package)
+
+(use-package package
+  :catch nil
+  :config
+  (setq package-archives '(("melpa" . "https://melpa.org/packages/")
+                           ("elpa" . "https://elpa.gnu.org/packages/"))))
+
 (require 'package-vc)
 
-(setq my/config-directory
+(setq config/directory
       (file-name-directory (or load-file-name user-init-file))
-      config-path (expand-file-name "init.el" my/config-directory))
+      config-path (expand-file-name "init.el" config/directory))
 
-(setq package-archives '(("melpa" . "https://melpa.org/packages/")
-                         ("elpa" . "https://elpa.gnu.org/packages/")))
 ;; Package installs can save selections immediately or from after-init-hook.
 (setq custom-file (expand-file-name "custom.el" user-emacs-directory))
 (load custom-file 'noerror 'nomessage)
 (unless package--initialized
   (package-initialize))
-(require 'use-package)
 
 (defun config/package/install-pinned (name spec revision)
   "Install NAME from SPEC at REVISION and activate the verified checkout."
@@ -57,8 +62,7 @@
   :preface
   (config/package/install-pinned
    'transient '(:url "https://github.com/magit/transient.git")
-   "03c8ccc6aab24021787aada2be12d64cb1f436e8")
-  :defer t)
+   "03c8ccc6aab24021787aada2be12d64cb1f436e8"))
 
 (custom-set-variables
  ;; custom-set-variables was added by Custom.
@@ -82,9 +86,6 @@
      "7a7b1d475b42c1a0b61f3b1d1225dd249ffa1abb1b7f726aec59ac7ca3bf4dae"
      "37768a79b479684b0756dec7c0fc7652082910c37d8863c35b702db3f16000f8"
      default))
- '(tramp-completion-reread-directory-timeout nil)
- '(tramp-default-method "sshx")
- '(tramp-use-connection-share nil)
  '(warning-suppress-log-types
    '((org-element org-element-cache) (org-element org-element-parser)
      (comp))))
@@ -92,7 +93,8 @@
       read-process-output-max (* 1024 1024)
 )
 
-(save-place-mode 1)
+(use-package saveplace
+  :config (save-place-mode 1))
 
 ;; https://www.fromkk.com/posts/preview-latex-in-org-mode-with-emacs-in-macos/
 (use-package exec-path-from-shell
@@ -106,6 +108,23 @@
   (load-env-vars "~/.zshrc")
 )
 
+(use-package server
+  :catch nil
+  :config
+  (setq server-kill-new-buffers t
+        server-use-tcp nil
+        server-name "main")
+  (setenv "EDITOR" "emacsclient")
+  (setenv "EMACS_SOCKET_NAME" server-name)
+  (unless (or noninteractive (daemonp) (server-running-p server-name))
+    (server-start)))
+
+;; SECTION: Help and configuration
+;; Built-in operations use the leader help map:
+;; h o customize, h h info, h m man, h f describe-function,
+;; h v describe-variable, h c describe-command, h k describe-key,
+;; h l display-line-numbers-mode, s H describe-face.
+
 (defun config/reload ()
   "Reload the active Emacs configuration."
   (interactive)
@@ -116,21 +135,11 @@
   (interactive)
   (find-file (or user-init-file config-path)))
 
-(add-hook 'emacs-lisp-mode-hook #'outline-minor-mode)
+(use-package outline
+  :hook (emacs-lisp-mode . outline-minor-mode))
 
-(defun buffer/use-project-root ()
-  "Set the current buffer's default directory to its project root."
-  (interactive)
-  (setq default-directory (project-root (project-current t))))
-
-(defun buffer/use-file-directory ()
-  "Set the current buffer's default directory to its file directory."
-  (interactive)
-  (unless buffer-file-name
-    (user-error "Current buffer is not visiting a file"))
-  (setq default-directory (file-name-directory buffer-file-name)))
-
-;;; Editing and remote access
+;; SECTION: Editing
+;; Global operations: keypad Delete delete-word, s-v yank, C-c C-c eval-region.
 
 ;; backup files
 (let ((backup-dir "~/tmp/emacs/backups")
@@ -139,9 +148,7 @@
     (when (not (file-directory-p dir))
       (make-directory dir t)))
   (setq backup-directory-alist `(("." . ,backup-dir)) auto-save-file-name-transforms `((".*" ,auto-saves-dir t))
-        auto-save-list-file-prefix (concat auto-saves-dir ".saves-")
-        tramp-backup-directory-alist `((".*" . ,backup-dir))
-        tramp-auto-save-directory auto-saves-dir))
+        auto-save-list-file-prefix (concat auto-saves-dir ".saves-")))
 
 (setq backup-by-copying t    ; Don't delink hardlinks
       delete-old-versions t  ; Clean up the backups
@@ -152,84 +159,63 @@
 (add-hook 'before-save-hook 'delete-trailing-whitespace)
 (setq require-final-newline t)
 
-(setq auto-revert-remote-files nil)
-(global-auto-revert-mode 1)
+(use-package autorevert
+  :config
+  (setq auto-revert-remote-files nil)
+  (global-auto-revert-mode 1))
 
 (electric-indent-mode 1)
-(require 'server)
-(setq server-kill-new-buffers t
-      server-use-tcp nil
-      server-name "main")
 
-(require 'tramp)
+(use-package tramp
+  :custom
+  (tramp-completion-reread-directory-timeout nil)
+  (tramp-default-method "sshx")
+  (tramp-use-connection-share nil)
+  :config
+  (dolist (method '("ssh" "sshx"))
+    ;; The bundled TRAMP parser does not follow SSH Include directives.
+    (tramp-set-completion-function method
+      (append '((tramp-parse-sconfig "/etc/ssh_config")
+                (tramp-parse-sconfig "~/.ssh/config"))
+              (mapcar (lambda (file) (list #'tramp-parse-sconfig file))
+                      (file-expand-wildcards "~/.ssh/omnistation_config")))))
 
-(dolist (method '("ssh" "sshx"))
-  ;; The bundled TRAMP parser does not follow SSH Include directives.
-  (tramp-set-completion-function method
-    (append '((tramp-parse-sconfig "/etc/ssh_config")
-              (tramp-parse-sconfig "~/.ssh/config"))
-            (mapcar (lambda (file) (list #'tramp-parse-sconfig file))
-                    (file-expand-wildcards "~/.ssh/omnistation_config")))))
+  (setq tramp-message-show-message nil)
+  (add-to-list 'tramp-remote-path 'tramp-own-remote-path)
 
-(setq tramp-message-show-message nil)
-(add-to-list 'tramp-remote-path 'tramp-own-remote-path)
+  ;; https://coredumped.dev/2025/06/18/making-tramp-go-brrrr./
+  (setq remote-file-name-inhibit-locks t
+        tramp-use-scp-direct-remote-copying t
+        remote-file-name-inhibit-auto-save-visited t)
 
-;; https://coredumped.dev/2025/06/18/making-tramp-go-brrrr./
-(setq remote-file-name-inhibit-locks t
-      tramp-use-scp-direct-remote-copying t
-      remote-file-name-inhibit-auto-save-visited t)
+  (setq tramp-copy-size-limit (* 1024 1024) ;; 1MB
+        tramp-verbose 2)
 
-(setq tramp-copy-size-limit (* 1024 1024) ;; 1MB
-      tramp-verbose 2)
+  (add-to-list 'tramp-connection-properties
+    (list (regexp-quote "/sshx:aws-login1:")
+          "remote-shell" "/bin/bash"))
 
-(add-to-list 'tramp-connection-properties
-  (list (regexp-quote "/sshx:aws-login1:")
-        "remote-shell" "/bin/bash"))
+  (connection-local-set-profile-variables
+   'remote-direct-async-process
+   '((tramp-direct-async-process . t)))
 
-(connection-local-set-profile-variables
- 'remote-direct-async-process
- '((tramp-direct-async-process . t)))
+  (connection-local-set-profiles
+   '(:application tramp :protocol "scp")
+   'remote-direct-async-process)
 
-(connection-local-set-profiles
- '(:application tramp :protocol "scp")
- 'remote-direct-async-process)
-
-(setq magit-tramp-pipe-stty-settings 'pty)
-
-(setq ob-async-inject-variables "\\borg-babel.+")
-(add-hook 'ob-async-pre-execute-src-block-hook
-        (lambda ()
-           ;; tramp config for async emacs process
-           (setq tramp-completion-reread-directory-timeout nil)
-           (setq tramp-default-method "sshx")
-           (setq tramp-use-connection-share nil))
-)
-
-;; Speed up TRAMP
-(setq tramp-auto-save-directory "~/tmp/tramp-autosave")
-(setq tramp-chunksize nil)
-
-;; iterate over all bindings
-(setq ispell-program-name "aspell")
-(setq ispell-dictionary "english")
+  ;; Speed up TRAMP
+  (setq tramp-backup-directory-alist `((".*" . ,(cdar backup-directory-alist)))
+        tramp-auto-save-directory "~/tmp/tramp-autosave"
+        tramp-chunksize nil))
 
 ;; line numbers
 (column-number-mode 1)
-(global-display-line-numbers-mode 0)
-(setq display-line-numbers-type 'relative)
-(add-hook 'prog-mode-hook #'display-line-numbers-mode)
+(use-package display-line-numbers
+  :config
+  (global-display-line-numbers-mode 0)
+  (setq display-line-numbers-type 'relative)
+  (add-hook 'prog-mode-hook #'display-line-numbers-mode))
 
-(defun buffer/copy-file-name ()
-  "Copy the full path of the current buffer's file to the kill ring."
-  (interactive)
-  (let ((file-path (buffer-file-name)))
-    (if file-path
-        (progn
-          (kill-new file-path)
-          (message "Copied file path: %s" file-path))
-      (message "Current buffer is not associated with a file."))))
-
-;; editing basics
 (setopt kill-region-dwim 'unix-word)
 
 (defun edit/cut-region-or-line () (interactive)
@@ -247,32 +233,14 @@
     )
 )
 
-(defun buffer/copy-region-to-scratch (beg end)
-  (interactive "r")
-  (let ((input (buffer-substring beg end))
-        (new-buffer (get-buffer-create "*my-buffer*")))
-    (pop-to-buffer new-buffer)
-    (fundamental-mode)  ;; replace with desired mod
-    (insert input)))
-
-(setq c-default-style "bsd" c-basic-offset 4)
-
 (setq-default indent-tabs-mode nil)  ; Use spaces instead of tabs
 (setq-default tab-width 2)           ; Set tab width to 2
 (setq-default standard-indent 2)     ; Set standard indent to 2
 
-(setq-default lisp-indent-offset 2)  ; lisp
-(setq-default c-basic-offset 4)      ; C/C++/Java
-(setq-default js-indent-level 2)     ; JavaScript
-(setq-default css-indent-offset 2)   ; CSS
-(setq-default sgml-basic-offset 2)   ; HTML
-(setq-default python-indent-offset 4) ; Python
-
-;;; View, windows and tabs
+;; SECTION: View
 
 ;; mode line
-(setopt mode-line-compact 'long
-        project-mode-line t)
+(setopt mode-line-compact 'long)
 (setq-default mode-line-format
               '("%e"
                 mode-line-front-space
@@ -297,23 +265,12 @@
   :ensure t
   :commands olivetti-mode
   :init (setq olivetti-body-width .67))
-(use-package which-key
-  :init (which-key-mode 1)
-  :diminish which-key-mode
-  :config
-  (setq which-key-idle-delay 1)
-)
 
-(use-package tab-bar
-  :config
-  (setopt tab-bar-select-tab-modifiers '(super)
-          tab-bar-tab-hints t))
-
-(defvar my/default-font-size 13.5)
+(defvar view/font/default-size 13.5)
 
 (set-face-attribute 'default nil
   :font (font-spec :family "JetBrains Mono"
-                   :size my/default-font-size
+                   :size view/font/default-size
                    :fallback '("Apple Color Emoji"
                               "Apple Symbols"
                               "Menlo")))
@@ -337,32 +294,32 @@
 
 (setq visual-line-fringe-indicators '(left-curly-arrow right-curly-arrow))
 
-(defvar-local my/write-mode-line-scale-cookie nil
+(defvar-local view/writing/mode-line-scale-cookie nil
   "Mode-line face remapping cookie set by `view/writing/enter'.")
 
 (defun view/writing/update-mode-line-scale (enabled)
   "Replace the writing-mode mode-line remapping when ENABLED is non-nil."
   (when enabled
-    (when my/write-mode-line-scale-cookie
-      (face-remap-remove-relative my/write-mode-line-scale-cookie))
-    (setq my/write-mode-line-scale-cookie
+    (when view/writing/mode-line-scale-cookie
+      (face-remap-remove-relative view/writing/mode-line-scale-cookie))
+    (setq view/writing/mode-line-scale-cookie
           (face-remap-add-relative
            'mode-line
            :height (expt text-scale-mode-step text-scale-mode-amount)))))
 
 (defun view/font/increase () (interactive)
    (text-scale-adjust 0.5)
-   (view/writing/update-mode-line-scale my/write-mode-line-scale-cookie)
+   (view/writing/update-mode-line-scale view/writing/mode-line-scale-cookie)
 )
 
 (defun view/font/decrease () (interactive)
    (text-scale-adjust -0.5)
-   (view/writing/update-mode-line-scale my/write-mode-line-scale-cookie)
+   (view/writing/update-mode-line-scale view/writing/mode-line-scale-cookie)
 )
 
 (defun view/font/reset () (interactive)
    (text-scale-adjust 0)
-   (view/writing/update-mode-line-scale my/write-mode-line-scale-cookie)
+   (view/writing/update-mode-line-scale view/writing/mode-line-scale-cookie)
 )
 
 (defun view/writing/enter() (interactive)
@@ -377,21 +334,27 @@
    (setq olivetti-body-width 120)
    (olivetti-mode 1)
    (text-scale-set 0.0)
-   (when my/write-mode-line-scale-cookie
-     (face-remap-remove-relative my/write-mode-line-scale-cookie))
-   (setq my/write-mode-line-scale-cookie nil)
+   (when view/writing/mode-line-scale-cookie
+     (face-remap-remove-relative view/writing/mode-line-scale-cookie))
+   (setq view/writing/mode-line-scale-cookie nil)
    (display-line-numbers-mode 0)
 )
 
 (defun view/writing/exit() (interactive)
    (olivetti-mode 0)
    (text-scale-set 0.0)
-   (when my/write-mode-line-scale-cookie
-     (face-remap-remove-relative my/write-mode-line-scale-cookie))
-   (setq my/write-mode-line-scale-cookie nil)
+   (when view/writing/mode-line-scale-cookie
+     (face-remap-remove-relative view/writing/mode-line-scale-cookie))
+   (setq view/writing/mode-line-scale-cookie nil)
    (display-line-numbers-mode 1)
 )
 (defun view/writing/center-buffer() (interactive) (olivetti-mode 1))
+
+;; SECTION: Windows
+;; The shared window map binds Evil movement (h/j/k/l), splitting (v/%/s/"),
+;; resizing (H/J/K/L), window-swap-states (x), balance-windows (=),
+;; maximize-window (|), delete-other-windows (z), winner-undo (u), and
+;; winner-redo (r). C-b inherits this map with terminal split overrides.
 
 (defun window/toggle-zoom ()
   "Toggle between the selected pane and the current tab's prior layout."
@@ -406,11 +369,6 @@
         (tab/set-current-property 'my/window-zoom-configuration
                                      (current-window-configuration))
         (delete-other-windows)))))
-
-(defun tab/select-ninth ()
-  "Select the ninth tab."
-  (interactive)
-  (tab-select 9))
 
 (defun window/swap-previous ()
   "Swap the selected pane with the previous pane in this frame."
@@ -428,7 +386,258 @@
       (window-swap-states (selected-window) pane)
       (select-window pane))))
 
-;;; Evil
+(defun window/layout-panes (frame)
+  "Return FRAME's layout panes in order, omitting the pane list itself."
+  (seq-remove (lambda (pane) (window-parameter pane 'window/collect-view))
+              (window-list frame 'no-minibuffer (frame-first-window frame))))
+
+(defun window/require-pane (target)
+  "Return the exact pane in the current layout."
+  (let* ((frame (selected-frame))
+         (pane (if (windowp target) target
+                 (and (eq frame (aref target 1))
+                      (eq (tab/current-property 'tab/identity) (aref target 2))
+                      (aref target 0)))))
+    (unless (memq pane (window/layout-panes frame))
+      (user-error "The pane is no longer in the current layout"))
+    pane))
+
+(defun picker/window/list ()
+  "Collect panes in the current frame and tab."
+  (interactive)
+  (let* ((frame (selected-frame))
+         (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
+         (build (lambda ()
+                  (when (and (eq frame (selected-frame))
+                             (eq tab (tab/current-property 'tab/identity)))
+                    (cl-loop for pane in (window/layout-panes frame)
+                             for number from 1
+                             collect (cons (format "%d %s" number
+                                                   (buffer-name (window-buffer pane)))
+                                           (vector pane frame tab)))))))
+    (cl-labels ((show ()
+                  (let ((display-buffer-overriding-action
+                         '((display-buffer-in-side-window)
+                           (side . bottom)
+                           (window-parameters . ((window/collect-view . t))))))
+                    (collect/show 'window/pane #'window/open build)
+                    (setq-local embark--rerun-function
+                                (lambda ()
+                                  (quit-window 'kill-buffer)
+                                  (show))))))
+      (show))))
+
+(defun window/open (targets)
+  "Select the exact panes in TARGETS in order."
+  (interactive (list (selected-window)))
+  (dolist (pane (mapcar #'window/require-pane (collect/resolve-targets targets))
+                (selected-window))
+    (select-window pane)))
+
+(defun window/delete (targets)
+  "Close the panes in TARGETS while keeping an ordinary pane."
+  (interactive
+   (list (or (collect/marked-targets 'window/pane)
+             (selected-window))))
+  (let* ((targets (collect/resolve-targets targets))
+         (panes (mapcar #'window/require-pane targets))
+         (frame (selected-frame))
+         (remaining (lambda (closing)
+                      (seq-some (lambda (pane)
+                                  (and (not (memq pane closing))
+                                       (not (window-parameter pane 'window-side))))
+                                (window/layout-panes frame)))))
+    (unless (funcall remaining panes)
+      (user-error "Keep at least one ordinary pane"))
+    (dolist (target targets)
+      (let ((pane (window/require-pane target)))
+        (unless (funcall remaining (list pane))
+          (user-error "Keep at least one ordinary pane"))
+        (delete-window pane)))))
+
+(defun window/copy-identifier (targets &optional field)
+  "Copy the displayed buffer name, pane position, or visited file of TARGETS."
+  (interactive (list (selected-window)))
+  (let ((field (collect/read-copy-field field "Copy pane field: "
+                                        '("buffer" "position" "file") "buffer")))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (let* ((pane (window/require-pane target))
+                      (frame (window-frame pane))
+                      (buffer (window-buffer pane)))
+                 (pcase field
+                   ("buffer" (buffer-name buffer))
+                   ("position"
+                    (number-to-string
+                     (1+ (seq-position (window/layout-panes frame) pane #'eq))))
+                   ("file" (buffer-file-name buffer)))))
+             (collect/resolve-targets targets)))))
+
+(defvar-keymap window/pane-map
+  "o" #'window/open
+  "d" #'window/delete
+  "w" #'window/copy-identifier)
+
+;; SECTION: Tabs
+;; Built-in operations: tab-bar-new-tab (T c), tab-bar-switch-to-prev-tab
+;; (w t [), and tab-bar-switch-to-next-tab (w t ]).
+
+(defun tab/select-ninth ()
+  "Select the ninth tab."
+  (interactive)
+  (tab-select 9))
+
+(defun tab/identity (tab)
+  "Return TAB's session-local selection identity."
+  (or (alist-get 'tab/identity tab)
+      (setf (alist-get 'tab/identity (cdr tab)) (make-symbol "tab"))))
+
+(defun tab/current-property (property)
+  "Return PROPERTY from the current tab's public property alist."
+  (let (result)
+    (dolist (tab (tab-bar-tabs))
+      (when (eq (car tab) 'current-tab)
+        (setq result (alist-get property (cdr tab)))))
+    result))
+
+(defun tab/set-current-property (property value)
+  "Set current tab PROPERTY to VALUE, removing it when VALUE is nil."
+  (let (tabs)
+    (dolist (tab (tab-bar-tabs))
+      (if (eq (car tab) 'current-tab)
+          (let ((properties (assq-delete-all property (copy-sequence (cdr tab)))))
+            (when value
+              (push (cons property value) properties))
+            (push (cons 'current-tab properties) tabs))
+        (push tab tabs)))
+    (tab-bar-tabs-set (nreverse tabs))
+    value))
+
+(defun tab/rows (frame)
+  "Return selection rows for the live tabs in FRAME."
+  (when (frame-live-p frame)
+    (with-selected-frame frame
+      (cl-loop for tab in (tab-bar-tabs frame)
+               for number from 1
+               collect (cons (format "%d %s" number (alist-get 'name tab))
+                             (vector frame (tab/identity tab)))))))
+
+(defun tab/require-index (target)
+  "Return the one-based live index of TARGET in its original frame."
+  (pcase-let ((`[,frame ,identity] target))
+    (unless (frame-live-p frame)
+      (user-error "The tab's frame is no longer live"))
+    (with-selected-frame frame
+      (or (cl-loop for tab in (tab-bar-tabs frame)
+                   for number from 1
+                   when (if identity (eq identity (alist-get 'tab/identity tab))
+                          (eq (car tab) 'current-tab))
+                   return number)
+          (user-error "The selected tab is no longer open")))))
+
+(defun picker/tab/list ()
+  "Collect the existing tabs of the current frame."
+  (interactive)
+  (let ((frame (selected-frame)))
+    (collect/show 'tab/entry #'tab/open (lambda () (tab/rows frame)))))
+
+(defun tab/open (targets)
+  "Select the existing tabs in TARGETS in order."
+  (interactive
+   (let ((frame (selected-frame)))
+     (list (picker/read-source 'tab/entry "Tab: " (lambda () (tab/rows frame))))))
+  (dolist (target (collect/resolve-targets targets))
+    (let ((index (tab/require-index target))
+          (frame (aref target 0)))
+      (unless (eq frame (selected-frame))
+        (select-frame-set-input-focus frame))
+      (tab-bar-select-tab index))))
+
+(defun tab/rename (targets &optional name)
+  "Rename each selected tab, prompting separately unless NAME is given."
+  (interactive
+   (list (vector (selected-frame)
+                 (tab/identity (assq 'current-tab (tab-bar-tabs))))))
+  (dolist (target (collect/resolve-targets targets))
+    (let* ((frame (aref target 0))
+           (index (tab/require-index target))
+           (tab (nth (1- index) (tab-bar-tabs frame)))
+           (label (alist-get 'name tab))
+           (new-name (or name (read-string (format "New name for tab %s: " label)))))
+      (with-selected-frame frame
+        (tab-bar-rename-tab new-name (tab/require-index target))))))
+
+(defun tab/delete (targets)
+  "Close the selected tabs with native close hooks and last-tab behavior."
+  (interactive
+   (let* ((frame (selected-frame))
+          (row (and (integerp current-prefix-arg)
+                    (> current-prefix-arg 0)
+                    (nth (1- current-prefix-arg) (tab-bar-tabs)))))
+     (list (if (eq (bound-and-true-p embark--type) 'tab/entry)
+               (collect/marked-targets)
+             (when (and (integerp current-prefix-arg) (not row))
+               (user-error "No tab at position %s" current-prefix-arg))
+             (vector frame (and row (tab/identity row)))))))
+  (dolist (target (collect/resolve-targets targets))
+    (let ((index (tab/require-index target)))
+      (with-selected-frame (aref target 0)
+        (tab-bar-close-tab index)))))
+
+(defun tab/copy-identifier (targets &optional field)
+  "Copy names, positions, or last zmx session names from TARGETS."
+  (interactive (list (vector (selected-frame) nil)))
+  (let ((field (collect/read-copy-field field "Copy tab field: "
+                                        '("name" "position" "session") "name")))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (let* ((index (tab/require-index target))
+                      (tab (nth (1- index) (tab-bar-tabs (aref target 0)))))
+                 (pcase field
+                   ("name" (alist-get 'name tab))
+                   ("position" (number-to-string index))
+                   ("session"
+                    (let ((session (alist-get 'my/send-text-last-target tab)))
+                      (when (eq (plist-get session :type) 'zmx)
+                        (plist-get session :name)))))))
+             (collect/resolve-targets targets)))))
+
+(defvar-keymap tab/entry-map
+  "o" #'tab/open
+  "r" #'tab/rename
+  "d" #'tab/delete
+  "w" #'tab/copy-identifier)
+
+(defcustom project/index/directory "~/projects/"
+  "Initial directory of the shared projects-index shell."
+  :type 'directory
+  :group 'project)
+
+(defun project/open-index-terminal ()
+  "Show the shared projects-index shell in this pane and return its buffer."
+  (interactive)
+  (condition-case err
+      (let ((directory (file-name-as-directory (expand-file-name project/index/directory)))
+            (display-buffer-overriding-action '(display-buffer-same-window)))
+        (make-directory directory t)
+        (get-buffer (term-sessions-open-with-frontend
+                     (list :name "projects-index" :directory directory)
+                     nil 'ghostel t)))
+    (error
+     (message "Project index terminal unavailable: %s" (error-message-string err))
+     (switch-to-buffer (get-scratch-buffer-create)))))
+
+(use-package tab-bar
+  :config
+  (setopt tab-bar-select-tab-modifiers '(super)
+          tab-bar-tab-hints t)
+  (setopt tab-bar-new-tab-choice #'project/open-index-terminal))
+
+;; SECTION: Evil
+;; Configured editing keys: insert C-g evil-normal-state, insert C-h
+;; evil-delete-backward-char-and-join, C-c + / C-c - evil-numbers/inc-at-pt
+;; and evil-numbers/dec-at-pt, C-b C-b evil-scroll-page-up.
+;; Code navigation and diagnostics below index the remaining Evil aliases.
 
 (use-package evil
    :ensure t
@@ -475,12 +684,10 @@
    (define-key evil-normal-state-map (kbd "[d") #'flymake-goto-prev-error)
    (define-key evil-normal-state-map (kbd "]d") #'flymake-goto-next-error)
    (evil-set-initial-state 'messages-buffer-mode 'normal)
-   (setq evil-search-module 'evil-search)
+   (setq evil-search-module 'evil-search
+         evil-ex-search-case 'insensitive)
    (evil-select-search-module 'evil-search-module 'evil-search)
    (evil-set-undo-system 'undo-redo)
-
-   ;; minor mode
-   (add-hook 'org-capture-mode-hook 'evil-insert-state)
 
    (global-visual-line-mode 1)
 )
@@ -522,13 +729,14 @@
   (evil-define-key '(normal visual) 'global (kbd "C-c -") 'evil-numbers/dec-at-pt)
 )
 
-;;; Projects
-
 (require 'cl-lib)
-(require 'project)
 (require 'seq)
 (require 'subr-x)
-(require 'tab-bar)
+
+(use-package project
+  :config
+  (setopt project-mode-line t)
+  (add-hook 'project-find-functions #'project/find-container))
 
 (defvar embark-around-action-hooks)
 (defvar embark-candidate-collectors)
@@ -544,11 +752,202 @@
 (declare-function embark-embark-collect-candidates "embark")
 (declare-function embark-selected-candidates "embark")
 
+;; SECTION: Collect
+;; C-q invokes completion/collect in pickers or the view-specific Collect
+;; command. C-c . invokes embark-act. Mark with m (embark-select), apply to
+;; marked rows with A, and refresh with g r (embark-rerun-collect-or-export).
+
+(defvar collect/action-maps nil
+  "Action maps for configuration-owned Embark categories.")
+
+(defvar collect/picker-context nil
+  "Category, candidate rows, and rebuild function of a scoped picker.")
+
+(defun picker/read-target (category prompt candidates &optional build allow-new)
+  "Select one typed CANDIDATES entry using PROMPT and return its identity.
+CANDIDATES maps unique display labels to real identities.  BUILD, when
+provided, regenerates the same scope when refreshing a collection.
+ALLOW-NEW returns unmatched input as a string."
+  (unless (or candidates allow-new)
+    (user-error "No candidates for %s" (string-trim-right prompt "[: ]+")))
+  (let* ((completion-ignore-case nil)
+         (collect/picker-context
+          (and build (list category candidates build)))
+         (choices (mapcar (lambda (candidate)
+                            (propertize (car candidate) 'my/project-identity (cdr candidate)))
+                          candidates))
+         (table (lambda (input predicate action)
+                  (if (eq action 'metadata)
+                      (list 'metadata (cons 'category category))
+                    (complete-with-action action choices input predicate))))
+         (label (completing-read prompt table nil (not allow-new))))
+    (or (cdr (assoc-string label candidates))
+        (and allow-new label)
+        (user-error "No target selected"))))
+
+(defun picker/read-source (category prompt build &optional allow-new)
+  "Read a typed selection from BUILD, keeping it as the refresh source."
+  (picker/read-target category prompt (funcall build) build allow-new))
+
+(defun collect/resolve-targets (targets)
+  "Resolve Embark candidate identities or use directly supplied TARGETS."
+  (mapcar (lambda (target)
+            (if (and (stringp target) (not (string-empty-p target)))
+                (or (get-text-property 0 'my/project-identity target) target)
+              target))
+          (ensure-list targets)))
+
+(defun collect/register-actions (category map &rest commands)
+  "Register typed Embark CATEGORY with keymap symbol MAP and aggregate COMMANDS."
+  (setf (alist-get category collect/action-maps) map)
+  (with-eval-after-load 'embark
+    (set-keymap-parent (symbol-value map) embark-general-map)
+    (setf (alist-get category embark-keymap-alist) (list map))
+    (dolist (command commands)
+      (add-to-list 'embark-multitarget-actions command))
+    (when-let* ((open (keymap-lookup (symbol-value map) "o")))
+      (cl-pushnew #'collect/follow-action-window
+                  (alist-get open embark-around-action-hooks)))))
+
+(cl-defun collect/follow-action-window (&rest args &key run &allow-other-keys)
+  "Keep the window chosen by a typed open action after Embark returns."
+  (prog1 (apply run args)
+    (let ((window (selected-window)))
+      (embark--run-after-command
+       (lambda ()
+         (when (window-live-p window)
+           (select-window window)))))))
+
+(defun collect/marked-targets (&optional category)
+  "Return explicitly marked rows in collection order.
+With CATEGORY, return nil outside that Embark category."
+  (when (or (null category) (eq (bound-and-true-p embark--type) category))
+    (let ((rows (cdr (embark-selected-candidates))))
+      (unless rows
+        (user-error "Mark targets first with m in an Embark Collect buffer"))
+      (mapcar (lambda (entry)
+                (propertize (car entry) 'my/project-explicit-selection t))
+              (sort (copy-sequence rows) :key #'cadr)))))
+
+(defun collect/act-on-marked (&optional argument)
+  "Run Embark's aggregate action on an explicitly marked selection."
+  (interactive "P")
+  (let* ((targets (collect/marked-targets))
+         (category (car (embark-selected-candidates)))
+         (embark-confirm-act-all nil)
+         (embark-candidate-collectors
+          (list (lambda () (cons category targets)))))
+    (embark-act-all argument)))
+
+(defun collect/explicitly-marked-p (targets)
+  "Return non-nil if all TARGETS came through the managed marked dispatcher."
+  (and targets
+       (seq-every-p (lambda (target)
+                      (and (stringp target)
+                           (get-text-property 0 'my/project-explicit-selection target)))
+                    (ensure-list targets))))
+
+(defun collect/owned-category-p (category)
+  "Return non-nil if CATEGORY belongs to this configuration."
+  (assq category collect/action-maps))
+
+(cl-defun collect/guard-act-all (&rest args &key type run &allow-other-keys)
+  "Require marks when the Embark action menu dispatches A for a managed TYPE."
+  (if (collect/owned-category-p type)
+      (collect/act-on-marked)
+    (apply run args)))
+
+(defvar-keymap collect/owned-mode-map
+  "m" #'embark-select
+  "A" #'collect/act-on-marked
+  "g r" #'embark-rerun-collect-or-export)
+
+(define-minor-mode collect/owned-mode
+  "Enable the configuration's typed Embark Collect interaction."
+  :keymap collect/owned-mode-map)
+
+(defun collect/enable-owned-mode ()
+  "Enable owned keys and prefer the typed open action."
+  (let* ((category (car (embark-embark-collect-candidates)))
+         (map (alist-get category collect/action-maps)))
+    (when map
+      (collect/owned-mode 1)
+      (when-let* ((open (keymap-lookup (symbol-value map) "o")))
+        (setq-local embark-default-action-overrides
+                    (cons (cons category open) embark-default-action-overrides))))))
+
+(evil-define-key* '(normal visual) collect/owned-mode-map
+  (kbd "m") #'embark-select
+  (kbd "A") #'collect/act-on-marked
+  (kbd "g r") #'embark-rerun-collect-or-export)
+
+(cl-defun collect/show (category open build &optional (rows (funcall build)))
+  "Collect typed rows in CATEGORY with default action OPEN.
+BUILD returns an alist of labels to identities.  ROWS can supply the
+initial alist when the rows are already available."
+  (let* ((origin-directory default-directory)
+         (rerun (lambda ()
+                  (let* ((default-directory origin-directory)
+                         (updated (funcall build)))
+                    (quit-window 'kill-buffer)
+                    (collect/show category open build updated))))
+         collection
+         (setup (lambda ()
+                  (setq collection (current-buffer))
+                  (setq-local embark--rerun-function rerun
+                              embark-default-action-overrides
+                              (cons (cons category open) embark-default-action-overrides))
+                  (collect/owned-mode 1))))
+    (if rows
+        (let ((embark-candidate-collectors
+               (list (lambda ()
+                       (cons category
+                             (mapcar (lambda (row)
+                                       (propertize (car row) 'my/project-identity (cdr row)))
+                                     rows)))))
+              (embark-collect-mode-hook (append embark-collect-mode-hook (list setup))))
+          (embark-collect)
+          (unless (minibufferp)
+            (pop-to-buffer collection)))
+      (let ((buffer (generate-new-buffer (format "*Embark Collect: %s*" category))))
+        (with-current-buffer buffer
+          (embark-collect-mode)
+          (let ((inhibit-read-only t))
+            (insert "No candidates.  Press g r to refresh.\n"))
+          (funcall setup))
+        (pop-to-buffer buffer)))))
+
+(defun collect/read-copy-field (field prompt choices &optional default)
+  "Use FIELD, or offer CHOICES with a prefix argument, or use DEFAULT.
+A non-nil symbol DEFAULT makes the prompted selection a symbol."
+  (or field
+      (when current-prefix-arg
+        (let ((choice (completing-read prompt choices nil t)))
+          (if (and default (symbolp default)) (intern choice) choice)))
+      default))
+
+(defun collect/copy-strings (values)
+  "Copy all resolved VALUES as one newline-separated kill."
+  (unless values
+    (user-error "No targets to copy"))
+  (when (memq nil values)
+    (user-error "The requested field is unavailable for a selected target"))
+  (kill-new (string-join values "\n")))
+
+(collect/register-actions 'window/pane 'window/pane-map
+                          #'window/open #'window/delete #'window/copy-identifier)
+(collect/register-actions 'tab/entry 'tab/entry-map
+                          #'tab/open #'tab/rename #'tab/delete #'tab/copy-identifier)
+
+;; SECTION: Projects
+;; Stock project entries also expose project-forget-project in Embark (f).
+;; p i uses project/open-index-terminal, also the default new-tab action.
+
 (defgroup my/projects nil
   "Scoped projects and their separately stored notes."
   :group 'project)
 
-(defcustom my/project-roots
+(defcustom project/roots
   '(("shared" "~/projects/shared/" "~/morg/shared/projects/")
     ("private" "~/projects/private/" "~/morg/private/projects/"))
   "Alist of scope names, each followed by its code and notes roots."
@@ -556,7 +955,7 @@
                        (directory :tag "Code root")
                        (directory :tag "Notes root"))))
 
-(defcustom my/project-archive-roots
+(defcustom project/archive/roots
   '(("shared" "~/projects/archive/shared/" "~/morg/shared/archive/projects/")
     ("private" "~/projects/archive/private/" "~/morg/private/archive/projects/"))
   "Alist of scope names, each followed by its archived code and notes roots."
@@ -579,7 +978,7 @@
 
 (defun project/roots/local-disjoint-p (entry)
   "Return non-nil when ENTRY's directories are disjoint from all other roots."
-  (let ((others (cl-loop for other in (append my/project-roots my/project-archive-roots)
+  (let ((others (cl-loop for other in (append project/roots project/archive/roots)
                          unless (eq entry other) append (cdr other))))
     (cl-loop for (root . rest) on (cdr entry)
              always (and (not (file-remote-p root))
@@ -597,7 +996,7 @@ CODE and NOTES are absolute directory names. A path need not exist."
            (parent (file-name-directory path))
            (name (file-name-nondirectory path)))
       (cl-loop
-       for entry in my/project-roots
+       for entry in project/roots
        for (scope code-root notes-root) = entry
        for code-directory = (file-name-as-directory (expand-file-name code-root))
        for canonical-root = (file-name-as-directory (file-truename code-directory))
@@ -665,8 +1064,6 @@ CODE and NOTES are absolute directory names. A path need not exist."
 (cl-defmethod project-root ((project (head my/project)))
   (cdr project))
 
-(add-hook 'project-find-functions #'project/find-container)
-
 (defun project/index/remembered-roots ()
   "Return the complete stock remembered roots without pruning missing entries."
   (let ((project-prune-zombie-projects nil))
@@ -727,27 +1124,6 @@ ROOT can also be a worktree root found by the stock VC backend."
                      (ignore-error user-error (worktree/check tree repository))))
               (seq-sort-by #'length #'> (worktree/project/registered-paths container)))))
 
-(defun tab/current-property (property)
-  "Return PROPERTY from the current tab's public property alist."
-  (let (result)
-    (dolist (tab (tab-bar-tabs))
-      (when (eq (car tab) 'current-tab)
-        (setq result (alist-get property (cdr tab)))))
-    result))
-
-(defun tab/set-current-property (property value)
-  "Set current tab PROPERTY to VALUE, removing it when VALUE is nil."
-  (let (tabs)
-    (dolist (tab (tab-bar-tabs))
-      (if (eq (car tab) 'current-tab)
-          (let ((properties (assq-delete-all property (copy-sequence (cdr tab)))))
-            (when value
-              (push (cons property value) properties))
-            (push (cons 'current-tab properties) tabs))
-        (push tab tabs)))
-    (tab-bar-tabs-set (nreverse tabs))
-    value))
-
 (defun project/context/set (container worktree)
   "Set the current tab's CONTAINER and optional WORKTREE."
   (tab/set-current-property 'my/project-container container)
@@ -763,7 +1139,7 @@ Notes can identify their project even if its code container is missing."
   (when (and path (not (file-remote-p path)))
     (let ((absolute (expand-file-name path)))
       (catch 'located
-        (dolist (scope my/project-roots)
+        (dolist (scope project/roots)
           (dolist (configured (cdr scope))
             (let* ((notes-p (equal configured (nth 2 scope)))
                    (roots (list (expand-file-name configured) (file-truename configured)))
@@ -795,95 +1171,6 @@ Notes can identify their project even if its code container is missing."
                         (throw 'located (list code nil))
                       (throw 'located (list code (worktree/find-enclosing code absolute)))))))))))))))
 
-(defun picker/read-target (category prompt candidates)
-  "Select one typed CANDIDATES entry using PROMPT and return its identity.
-CANDIDATES maps unique display labels to real identities."
-  (unless candidates
-    (user-error "No candidates for %s" (string-trim-right prompt "[: ]+")))
-  (let* ((completion-ignore-case nil)
-         (choices (mapcar (lambda (candidate)
-                            (propertize (car candidate) 'my/project-identity (cdr candidate)))
-                          candidates))
-         (table (lambda (input predicate action)
-                  (if (eq action 'metadata)
-                      (list 'metadata (cons 'category category))
-                    (complete-with-action action choices input predicate))))
-         (label (completing-read prompt table nil t)))
-    (or (cdr (assoc-string label candidates))
-        (user-error "No target selected"))))
-
-(defun collect/resolve-targets (targets)
-  "Resolve Embark candidate identities or use directly supplied TARGETS."
-  (mapcar (lambda (target)
-            (if (and (stringp target) (not (string-empty-p target)))
-                (or (get-text-property 0 'my/project-identity target) target)
-              target))
-          (ensure-list targets)))
-
-(defun collect/register-actions (category map &rest commands)
-  "Register typed Embark CATEGORY with keymap symbol MAP and aggregate COMMANDS."
-  (with-eval-after-load 'embark
-    (set-keymap-parent (symbol-value map) embark-general-map)
-    (setf (alist-get category embark-keymap-alist) (list map))
-    (dolist (command commands)
-      (add-to-list 'embark-multitarget-actions command))))
-
-(defun collect/act-on-marked (&optional argument)
-  "Run Embark's aggregate action on an explicitly marked managed selection."
-  (interactive "P")
-  (let ((selection (embark-selected-candidates)))
-    (unless (cdr selection)
-      (user-error "Mark targets first with m in an Embark Collect buffer"))
-    (let ((embark-confirm-act-all nil)
-          (embark-candidate-collectors
-           (list (lambda ()
-                   (cons (car selection)
-                         (mapcar
-                          (lambda (entry)
-                            (if (consp entry)
-                                (cons (propertize (car entry) 'my/project-explicit-selection t)
-                                      (cdr entry))
-                              (propertize entry 'my/project-explicit-selection t)))
-                          (cdr selection)))))))
-      (embark-act-all argument))))
-
-(defun collect/explicitly-marked-p (targets)
-  "Return non-nil if all TARGETS came through the managed marked dispatcher."
-  (and targets
-       (seq-every-p (lambda (target)
-                      (and (stringp target)
-                           (get-text-property 0 'my/project-explicit-selection target)))
-                    (ensure-list targets))))
-
-(defun collect/owned-category-p (category)
-  "Return non-nil if CATEGORY belongs to the managed workflow."
-  (memq category '(my/project my/project-existing my/project-archived
-                   my/project-note my/project-archived-note
-                   my/project-task my/project-archived-task)))
-
-(cl-defun collect/guard-act-all (&rest args &key type run &allow-other-keys)
-  "Require marks when the Embark action menu dispatches A for a managed TYPE."
-  (if (collect/owned-category-p type)
-      (collect/act-on-marked)
-    (apply run args)))
-
-(defvar-keymap collect/owned-mode-map
-  "A" #'collect/act-on-marked)
-
-(define-minor-mode collect/owned-mode
-  "Require explicit marks for managed targets in Embark Collect."
-  :keymap collect/owned-mode-map)
-
-(defun collect/enable-owned-mode ()
-  "Enable the guarded A key for managed Embark collections."
-  (when (collect/owned-category-p (car (embark-embark-collect-candidates)))
-    (collect/owned-mode 1)))
-
-(with-eval-after-load 'embark
-  (add-hook 'embark-collect-mode-hook #'collect/enable-owned-mode)
-  (add-to-list 'embark-around-action-hooks
-               '(embark-act-all collect/guard-act-all)))
-
 (defun project/format-labels (roots)
   "Make scope/name labels for validated project ROOTS."
   (mapcar (lambda (root)
@@ -891,9 +1178,19 @@ CANDIDATES maps unique display labels to real identities."
               (cons (concat (car paths) "/" (cadr paths)) root)))
           roots))
 
+(defun project/active-candidates ()
+  "Return typed rows for remembered active managed projects."
+  (project/format-labels (project/index/managed-roots)))
+
+(defun picker/project/list ()
+  "Collect active managed projects from the stock project index."
+  (interactive)
+  (collect/show 'my/project #'project/open-in-tabs
+                #'project/active-candidates))
+
 (defun project/read-scope (&optional both)
   "Read a configured scope. Allow the choice of both when BOTH is non-nil."
-  (let ((scopes (mapcar #'car my/project-roots)))
+  (let ((scopes (mapcar #'car project/roots)))
     (completing-read "Scope: " (if both (append scopes '("both")) scopes) nil t)))
 
 (defun project/context/resolve (&optional no-prompt no-update)
@@ -917,16 +1214,28 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
       (setq container
             (project/code/require-container
              (picker/read-target 'my/project "Project: "
-                                (project/format-labels (project/index/managed-roots)))))
+                                (project/active-candidates))))
       (unless no-update
         (project/context/set container nil))))
     container))
 
-(defun picker/worktree/read (worktrees)
-  "Select one registered directory from WORKTREES."
-  (picker/read-target 'worktree/current "Worktree: "
-                     (mapcar (lambda (tree) (cons (abbreviate-file-name tree) tree))
-                             worktrees)))
+(defun worktree/candidates (container worktrees)
+  "Label WORKTREES, associating them with CONTAINER when available."
+  (mapcar (lambda (tree)
+            (cons (abbreviate-file-name tree)
+                  (if container (cons container tree) tree)))
+          worktrees))
+
+(defun picker/worktree/read (worktrees &optional container)
+  "Select a registered directory from WORKTREES, optionally scoped to CONTAINER."
+  (let ((selection
+         (picker/read-target
+          (if container 'my/worktree 'worktree/current) "Worktree: "
+          (worktree/candidates container worktrees)
+          (when container
+            (lambda ()
+              (worktree/candidates container (worktree/project/registered-paths container)))))))
+    (if container (cdr selection) selection)))
 
 (defun worktree/require-current ()
   "Return or select a usable worktree for the active managed project."
@@ -941,7 +1250,7 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
                                 worktrees)))
         (unless usable
           (user-error "A usable worktree is required for %s" container))
-        (setq current (worktree/check (picker/worktree/read usable) repository))))
+        (setq current (worktree/check (picker/worktree/read usable container) repository))))
     (project/context/set container current)
     current))
 
@@ -983,12 +1292,12 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   (interactive)
   (let* ((container (project/code/require-container
                      (or root (picker/read-target 'my/project "Open project: "
-                                                 (project/format-labels (project/index/managed-roots))))))
+                                                 (project/active-candidates)))))
          (repository (expand-file-name ".bare" container))
          (worktrees (seq-filter (lambda (tree)
                                   (ignore-error user-error (worktree/check tree repository)))
                                 (worktree/project/registered-paths container)))
-         (target (and worktrees (picker/worktree/read worktrees)))
+         (target (and worktrees (picker/worktree/read worktrees container)))
          (buffer
           (if target
               (dired-noselect (worktree/check target repository))
@@ -1006,7 +1315,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 (defun project/open-in-tabs (targets)
   "Open each selected project in a separate tab."
   (interactive (list (picker/read-target 'my/project "Open project: "
-                                       (project/format-labels (project/index/managed-roots)))))
+                                       (project/active-candidates))))
   (let ((roots (mapcar #'project/code/require-container (collect/resolve-targets targets))))
     (when (or (and (length< roots 2)
                    (not (collect/explicitly-marked-p targets)))
@@ -1057,6 +1366,17 @@ With PRESERVE, visit the source file's counterpart and numeric position."
           (write-region (point-min) (point-max) overview nil 'silent nil 'excl))))
     notes))
 
+(defun project/notes/initialize ()
+  "Create missing notes and overview for a selected managed project."
+  (interactive)
+  (let* ((container (project/code/require-container
+                     (picker/read-target 'my/project "Initialize project notes: "
+                                         (project/active-candidates))))
+         (notes (project/notes/scaffold container t)))
+    (when (yes-or-no-p (format "Initialize notes at %s for %s? " notes container))
+      (project/code/require-container container)
+      (project/notes/scaffold container))))
+
 (defun project/remember (&optional targets)
   "Remember explicitly selected existing project containers."
   (interactive)
@@ -1064,7 +1384,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
          (targets
           (or (collect/resolve-targets targets)
               (let* ((scope (project/read-scope))
-                     (root (expand-file-name (cadr (assoc scope my/project-roots))))
+                     (root (expand-file-name (cadr (assoc scope project/roots))))
                      (available (and (file-directory-p root)
                                      (cl-loop for file in (directory-files root t directory-files-no-dot-files-regexp)
                                               for code = (cdr (project/find-container file))
@@ -1112,25 +1432,22 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 (defun project/forget (&optional targets)
   "Forget selected exact stock project entries and retain their files."
   (interactive)
-  (let* ((known (project/index/managed-roots))
-         (targets (or (collect/resolve-targets targets)
-                      (list (picker/read-target 'my/project "Forget project: "
-                                               (project/format-labels known)))))
-         (containers (mapcar (lambda (root) (nth 2 (project/resolve-paths root))) targets))
-         (remaining (cl-loop for root in (project/index/remembered-roots)
-                             for paths = (project/resolve-paths root)
-                             when (and paths (member (nth 2 paths) containers))
-                             collect root))
+  (let* ((remaining
+          (delete-dups
+           (or (collect/resolve-targets targets)
+               (list (picker/read-target
+                      'my/project "Forget project: "
+                      (project/active-candidates))))))
+         (known (project/index/remembered-roots))
          completed)
-    (unless (seq-every-p (lambda (root) (member root known)) targets)
-      (user-error "A selected root is no longer a remembered managed project"))
+    (unless (seq-every-p (lambda (root) (member root known)) remaining)
+      (user-error "A selected root is no longer remembered"))
     (when (yes-or-no-p (concat "Forget these entries and keep their files?\n"
                                (mapconcat #'identity remaining "\n") "\n"))
       (while remaining
         (let ((root (pop remaining)))
           (condition-case err
               (progn
-                (project/code/require-container root)
                 (unless (member root (project/index/remembered-roots))
                   (user-error "Root is no longer remembered: %s" root))
                 (project/index/forget-root root)
@@ -1155,7 +1472,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   "Create a scoped project with a bare repository and separate notes."
   (interactive)
   (let* ((scope (project/read-scope))
-         (code-root (expand-file-name (cadr (assoc scope my/project-roots))))
+         (code-root (expand-file-name (cadr (assoc scope project/roots))))
          (name (read-string "Project directory name: "))
          (container (and (project/valid-name-p name)
                          (nth 2 (project/resolve-paths (expand-file-name (concat "./" name) code-root))))))
@@ -1230,17 +1547,17 @@ With PRESERVE, visit the source file's counterpart and numeric position."
           (worktree/show container (file-name-as-directory target))
         (project/open container)))))
 
-(defvar-keymap my/project-action-map
+(defvar-keymap project/actions-map
   "o" #'project/open-in-tabs
   "e" #'project/open-overview
   "u" #'project/forget)
 
-(defvar-keymap my/project-existing-action-map
+(defvar-keymap project/existing/actions-map
   "a" #'project/remember)
 
-(collect/register-actions 'my/project 'my/project-action-map
+(collect/register-actions 'my/project 'project/actions-map
                              #'project/open-in-tabs #'project/open-overview #'project/forget)
-(collect/register-actions 'my/project-existing 'my/project-existing-action-map
+(collect/register-actions 'my/project-existing 'project/existing/actions-map
                              #'project/remember)
 
 (defvar term-sessions-zmx-program)
@@ -1269,7 +1586,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 
 (defun project/archive/resolve-paths (scope name)
   "Return the archived code and notes paths for SCOPE and NAME."
-  (let ((entry (assoc scope my/project-archive-roots)))
+  (let ((entry (assoc scope project/archive/roots)))
     (unless (and entry (project/roots/local-disjoint-p entry))
       (user-error "Archive roots for %s must be local and separate from all other roots" scope))
     (mapcar (lambda (root)
@@ -1351,20 +1668,6 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                   (alist-get 'worktree/current (cdr tab))
                   (and destination (project/path/rebase tree source destination))))))
       (tab-bar-tabs-set tabs frame))))
-
-(defun org/document/set-title (title)
-  "Set the document TITLE in the current buffer."
-  (save-excursion
-    (save-restriction
-      (widen)
-      (goto-char (point-min))
-      (let ((case-fold-search t)
-            (end (save-excursion
-                   (when (re-search-forward "^\\*+ " nil t) (line-beginning-position)))))
-        (if (re-search-forward "^#\\+title:.*$" end t)
-            (replace-match (concat "#+title: " title) t t)
-          (goto-char (point-min))
-          (insert "#+title: " title "\n\n"))))))
 
 (defun worktree/repair-after-move (code worktrees)
   "Repair Git paths in CODE and verify exactly WORKTREES are registered."
@@ -1573,7 +1876,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
       (user-error "Code and notes paths overlap: %s and %s" code notes))
     (dolist (path (list (and check-code code) (and check-notes notes)))
       (when path
-        (dolist (root (apply #'append (mapcar #'cdr my/project-roots)))
+        (dolist (root (apply #'append (mapcar #'cdr project/roots)))
           (when (project/path/within-p root path)
             (user-error "Project directory %s contains configured root %s" path root)))))
     (when (and check-code has-code)
@@ -1728,7 +2031,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                    (pcase operation
                      ('rename
                       (let* ((name (read-string (format "New name for %s: " label) name))
-                             (roots (cdr (assoc scope my/project-roots))))
+                             (roots (cdr (assoc scope project/roots))))
                         (unless (project/valid-name-p name)
                           (user-error "Expected one project directory name: %s" name))
                         (mapcar (lambda (root)
@@ -1758,56 +2061,123 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   (interactive)
   (project/operation/confirm-and-apply 'archive (project/operation/plan 'archive targets)))
 
+(defun project/archive/target-paths (target)
+  "Return (SCOPE NAME CODE NOTES) for an exact archived code TARGET."
+  (let* ((path (directory-file-name (expand-file-name target)))
+         (name (file-name-nondirectory path))
+         (scope
+          (cl-loop for (scope root) in project/archive/roots
+                   when (equal (file-name-as-directory (file-truename root))
+                               (file-name-directory path))
+                   return scope)))
+    (when (and scope (project/valid-name-p name))
+      (append (list scope name) (project/archive/resolve-paths scope name)))))
+
+(defun project/archive/candidates ()
+  "Return typed labels and paths for archived managed projects."
+  (cl-loop for (scope . roots) in project/archive/roots
+           for root = (file-name-as-directory (file-truename (car roots)))
+           when (and (file-directory-p root)
+                     (project/roots/local-disjoint-p (assoc scope project/archive/roots)))
+           append (cl-loop for path in (directory-files root t directory-files-no-dot-files-regexp)
+                           when (and (not (file-symlink-p path))
+                                     (file-directory-p (expand-file-name ".bare" path)))
+                           collect (cons (concat scope "/" (file-name-nondirectory path))
+                                         (file-name-as-directory path)))))
+
+(defun project/archive/open (targets)
+  "Open the exact archived code directories in TARGETS."
+  (interactive
+   (list (list (picker/read-source 'my/project-archived "Open archived project: "
+                                   #'project/archive/candidates))))
+  (let ((paths
+         (cl-loop for target in (collect/resolve-targets targets)
+                  for code = (nth 2 (project/archive/target-paths target))
+                  unless (and code (file-directory-p (expand-file-name ".bare" code))
+                              (not (file-symlink-p (directory-file-name code))))
+                  do (user-error "Archived project is unavailable: %s" target)
+                  collect code)))
+    (dolist (path paths)
+      (dired path))))
+
 (defun project/restore (targets)
   "Restore archived TARGETS to the corresponding active scope."
+  (interactive
+   (list (list (picker/read-source 'my/project-archived "Restore project: "
+                                   #'project/archive/candidates))))
   (project/operation/confirm-and-apply
    'restore
-   (mapcar
-    (lambda (target)
-      (let* ((name (file-name-nondirectory (directory-file-name target)))
-             (scope
-              (cl-loop for (scope root) in my/project-archive-roots
-                       when (equal (file-name-as-directory (file-truename root))
-                                   (file-name-directory (directory-file-name target)))
-                       return scope)))
-        (unless scope (user-error "Outside scoped archive roots: %s" target))
-        (unless (and (assoc scope my/project-roots)
-                     (project/roots/local-disjoint-p (assoc scope my/project-roots)))
-          (user-error "Restore requires disjoint local project roots for %s" scope))
-        (pcase-let* ((`(,code ,notes) (project/archive/resolve-paths scope name))
-                     (`(,active-code ,active-notes)
-                      (mapcar (lambda (root) (file-name-as-directory (expand-file-name (concat "./" name) (file-truename root))))
-                              (cdr (assoc scope my/project-roots)))))
-          (list code notes active-code active-notes nil (concat scope "/" name)))))
-    (delete-dups (collect/resolve-targets targets)))))
-
-(defvar my/project-archived-action-map (make-sparse-keymap)
-  "Embark actions for archived projects.")
+   (cl-loop
+    for target in (delete-dups (collect/resolve-targets targets))
+    for (scope name code notes) = (or (project/archive/target-paths target)
+                                      (user-error "Outside scoped archive roots: %s" target))
+    for entry = (assoc scope project/roots)
+    unless (and entry (project/roots/local-disjoint-p entry))
+    do (user-error "Restore requires disjoint local project roots for %s" scope)
+    collect
+    (pcase-let ((`(,active-code ,active-notes)
+                 (mapcar (lambda (root)
+                           (file-name-as-directory
+                            (expand-file-name (concat "./" name) (file-truename root))))
+                         (cdr entry))))
+      (list code notes active-code active-notes nil (concat scope "/" name))))))
 
 (defun picker/project/archive/list ()
-  "Browse archived projects and restore entries through Embark R."
+  "Pick an archived managed project to open or collect with C-q."
   (interactive)
-  (let (choices)
-    (dolist (entry my/project-archive-roots)
-      (let* ((scope (car entry))
-             (root (file-name-directory
-                    (directory-file-name (car (project/archive/resolve-paths scope "preview"))))))
-        (when (file-directory-p root)
-          (dolist (path (directory-files root t directory-files-no-dot-files-regexp t))
-            (when (file-directory-p (expand-file-name ".bare" path))
-              (push (cons (concat scope "/" (file-name-nondirectory path))
-                          (file-name-as-directory path))
-                    choices))))))
-    (when-let* ((path (picker/read-target 'my/project-archived "Archived project (Embark R to restore): "
-                                        (nreverse choices))))
-      (dired path))))
+  (project/archive/open
+   (list (picker/read-source 'my/project-archived "Archived project: "
+                             #'project/archive/candidates))))
+
+(defun project/copy-identifier (&optional targets field)
+  "Copy a project identifier or FIELD for TARGETS or the current project."
+  (interactive)
+  (let* ((field (collect/read-copy-field field "Project field: "
+                                         '("Scope/name" "Name" "Code root" "Notes root" "Index root")))
+         (known (project/index/remembered-roots))
+         (managed (unless targets (project/context/resolve t t)))
+         (stock (unless (or targets managed (file-remote-p default-directory))
+                  (when-let* ((project (project-current nil)))
+                    (project-root project))))
+         (roots (or (collect/resolve-targets targets)
+                    (list (or managed stock (project/context/resolve nil t))))))
+    (collect/copy-strings
+     (cl-loop
+      for root in roots
+      for remote = (file-remote-p root 'localname)
+      for index = (or (car (member root known))
+                      (unless (or targets remote)
+                        (car (member (abbreviate-file-name root) known))))
+      for path = (if remote root (expand-file-name root))
+      for basename = (file-name-nondirectory (directory-file-name (or remote path)))
+      for active = (unless remote
+                     (or (project/resolve-paths path)
+                         (when-let* ((container (car (project/resolve-location path))))
+                           (project/resolve-paths container))))
+      for archived = (unless (or remote active) (project/archive/target-paths path))
+      for (scope name code notes) = (or active archived)
+      for value =
+      (progn
+        (unless (or index stock
+                    (and active (or (project/find-container code) (project/overview/orphan-p notes)))
+                    (and archived (file-directory-p (expand-file-name ".bare" code))
+                         (not (file-symlink-p (directory-file-name code)))))
+          (user-error "Project is unavailable: %s" root))
+        (pcase field
+          ((or 'nil "Scope/name") (if scope (concat scope "/" name) basename))
+          ("Name" (or name basename))
+          ("Code root" (if code (and (file-directory-p code) code) path))
+          ("Notes root" (and notes (file-directory-p notes) notes))
+          ("Index root" index)))
+      unless value do (user-error "Project field %s is unavailable for %s" field root)
+      collect value))))
 
 (defun project/delete-code-and-notes (&optional targets)
   "Delete code and notes for selected managed projects or orphan notes."
   (interactive)
   (unless targets
-    (let* ((scope (completing-read "Reset in scope: " my/project-roots nil t))
-           (entry (assoc scope my/project-roots))
+    (let* ((scope (completing-read "Reset in scope: " project/roots nil t))
+           (entry (assoc scope project/roots))
            (roots (cdr entry))
            choices)
       (unless (project/roots/local-disjoint-p entry)
@@ -1830,9 +2200,13 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   (unless targets (user-error "Select project targets first"))
   (project/operation/confirm-and-apply 'reset (project/operation/plan 'reset targets)))
 
-(defun project/delete-marked-code-and-notes (&optional targets)
+(defun project/delete-marked-code-and-notes (targets)
   "Review code and notes deletion for explicitly marked Embark TARGETS."
-  (interactive)
+  (interactive
+   (progn
+     (unless (eq (car (embark-selected-candidates)) 'my/project)
+       (user-error "Mark active projects with m in Embark Collect first"))
+     (list (collect/marked-targets))))
   (unless (collect/explicitly-marked-p targets)
     (user-error "Mark projects with m in Embark Collect, then use A x"))
   (project/delete-code-and-notes targets))
@@ -1840,8 +2214,8 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 (defun project/delete-legacy-directories ()
   "Review exact legacy notes and explicitly chosen local code directories."
   (interactive)
-  (let* ((scope (completing-read "Legacy notes scope: " my/project-roots nil t))
-         (entry (assoc scope my/project-roots))
+  (let* ((scope (completing-read "Legacy notes scope: " project/roots nil t))
+         (entry (assoc scope project/roots))
          (root (nth 2 entry))
          choices items)
     (unless (project/roots/local-disjoint-p entry)
@@ -1864,33 +2238,123 @@ With PRESERVE, visit the source file's counterpart and numeric position."
         (when (and code (file-remote-p code)) (user-error "Expected a local checkout: %s" code))
         (dolist (path (delq nil (list code notes)))
           (dolist (protected (append (list "~/" "/" "~/projects/" "~/morg/")
-                                     (apply #'append (mapcar #'cdr my/project-roots))
-                                     (apply #'append (mapcar #'cdr my/project-archive-roots))))
+                                     (apply #'append (mapcar #'cdr project/roots))
+                                     (apply #'append (mapcar #'cdr project/archive/roots))))
             (when (project/path/within-p protected path)
               (user-error "Selected directory %s contains protected root %s" path protected))))
         (push (list code notes nil nil t (concat scope "/" name)) items)))
     (project/operation/confirm-and-apply 'reset (nreverse items))))
 
-(keymap-set my/project-action-map "r" #'project/rename)
-(keymap-set my/project-action-map "d" #'project/delete-code)
-(keymap-set my/project-action-map "D" #'project/delete-notes)
-(keymap-set my/project-action-map "h" #'project/archive)
-(keymap-set my/project-action-map "x" #'project/delete-marked-code-and-notes)
-(keymap-set my/project-archived-action-map "R" #'project/restore)
-(collect/register-actions 'my/project 'my/project-action-map
+(keymap-set project/actions-map "r" #'project/rename)
+(keymap-set project/actions-map "d" #'project/delete-code)
+(keymap-set project/actions-map "D" #'project/delete-notes)
+(keymap-set project/actions-map "h" #'project/archive)
+(keymap-set project/actions-map "x" #'project/delete-marked-code-and-notes)
+(keymap-set project/actions-map "w" #'project/copy-identifier)
+(keymap-set project/existing/actions-map "w" #'project/copy-identifier)
+
+(defvar-keymap project/archive/actions-map
+  "o" #'project/archive/open
+  "R" #'project/restore
+  "w" #'project/copy-identifier)
+(collect/register-actions 'my/project 'project/actions-map
                              #'project/rename #'project/delete-code
-                             #'project/delete-notes #'project/archive #'project/delete-marked-code-and-notes)
-(collect/register-actions 'my/project-archived 'my/project-archived-action-map
-                             #'project/restore)
+                             #'project/delete-notes #'project/archive #'project/delete-marked-code-and-notes
+                             #'project/copy-identifier)
+(collect/register-actions 'my/project-existing 'project/existing/actions-map
+                          #'project/copy-identifier)
+(collect/register-actions 'my/project-archived 'project/archive/actions-map
+                          #'project/archive/open #'project/restore #'project/copy-identifier)
 
-;;; Worktrees
+(defun project/index/candidates ()
+  "Return the exact text and identity of each stock index root."
+  (mapcar (lambda (root) (cons root root)) (project/index/remembered-roots)))
 
-(defun worktree/open ()
-  "Select a registered worktree and preserve the current code position."
+(defun project/index/open (targets)
+  "Switch projects using the exact remembered entries in TARGETS."
+  (interactive
+   (list (list (picker/read-source
+                'my/project-index "Select remembered project: " #'project/index/candidates))))
+  (let ((roots (collect/resolve-targets targets))
+        (known (project/index/remembered-roots)))
+    (dolist (root roots)
+      (unless (and (member root known) (file-directory-p root))
+        (user-error "Remembered project is unavailable: %s" root)))
+    (dolist (root roots)
+      (project-switch-project root))))
+
+(defun picker/project/remembered/list ()
+  "Switch to a remembered project, or collect exact entries with C-q."
   (interactive)
-  (let* ((container (project/context/resolve nil t))
-         (target (picker/worktree/read (worktree/project/registered-paths container))))
-    (worktree/show container target t)))
+  (project/index/open
+   (list (picker/read-source
+          'my/project-index "Select remembered project: " #'project/index/candidates))))
+
+(defvar-keymap project/index/actions-map
+  "o" #'project/index/open
+  "f" #'project/forget
+  "u" #'project/forget
+  "w" #'project/copy-identifier)
+
+(collect/register-actions 'my/project-index 'project/index/actions-map
+                          #'project/index/open #'project/forget #'project/copy-identifier)
+
+;; SECTION: Worktrees
+
+(defun picker/worktree/list ()
+  "Collect registered checkouts of the selected project."
+  (interactive)
+  (let ((container (project/context/resolve nil t)))
+    (collect/show 'my/worktree #'worktree/open
+                  (lambda ()
+                    (worktree/candidates container (worktree/project/registered-paths container))))))
+
+(defun worktree/resolve-targets (targets &optional current)
+  "Return exact (CONTAINER . TREE) pairs from TARGETS or a project picker.
+With CURRENT, prefer the checkout at point or the current tab checkout."
+  (or (collect/resolve-targets targets)
+      (let* ((container (project/context/resolve nil t))
+             (worktrees (worktree/project/registered-paths container))
+             (location (and current
+                            (project/resolve-location (or buffer-file-name default-directory))))
+             (tree (or (and (equal (car location) container) (cadr location))
+                       (and current
+                            (equal container (tab/current-property 'my/project-container))
+                            (member (worktree/current) worktrees)
+                            (worktree/current))
+                       (picker/worktree/read worktrees container))))
+        (list (cons container tree)))))
+
+(defun worktree/require-registered (container tree &optional destination)
+  "Check TREE still belongs to CONTAINER and optional DESTINATION is unused."
+  (let* ((code (project/code/require-container container))
+         (repository (expand-file-name ".bare" code))
+         (worktrees (worktree/git/registered-paths code "--git-dir=.bare")))
+    (unless (and (member tree worktrees) (project/path/under-truename-p tree code)
+                 (not (file-equal-p tree code))
+                 (not (project/path/under-truename-p tree repository)))
+      (user-error "Worktree is no longer registered in %s: %s" code tree))
+    (when destination
+      (unless (and (not (file-remote-p destination))
+                   (project/path/under-truename-p destination code)
+                   (not (file-equal-p destination code))
+                   (not (project/path/entry-exists-p destination))
+                   (not (project/path/under-truename-p destination repository))
+                   (not (seq-some (lambda (registered)
+                                    (project/path/under-truename-p destination registered))
+                                  worktrees)))
+        (user-error "Worktree destination must be unused and outside all checkouts in %s: %s"
+                    code destination)))
+    (worktree/check tree repository)))
+
+(defun worktree/open (&optional targets)
+  "Visit selected worktrees and preserve the current code position."
+  (interactive)
+  (let ((rows (worktree/resolve-targets targets)))
+    (dolist (row rows)
+      (worktree/require-registered (car row) (cdr row)))
+    (dolist (row rows)
+      (worktree/show (car row) (cdr row) t))))
 
 (defun worktree/create ()
   "Create a new branch and worktree, then visit the corresponding code position."
@@ -1917,11 +2381,141 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                       (worktree/read-start-commit container)))
     (worktree/show container target t)))
 
-;;; Managed notes and tasks
+(defun worktree/confirm-and-apply (targets move)
+  "Review selected TARGETS, then move or remove each checkout with Git."
+  (let* ((rows (delete-dups (worktree/resolve-targets targets)))
+         (operation (if move "Move" "Remove"))
+         plans)
+    (pcase-dolist (`(,container . ,tree) rows)
+      (worktree/require-registered container tree)
+      (let ((destination
+             (when move
+               (file-name-as-directory
+                (expand-file-name (read-directory-name (format "Move %s to: " tree) container)
+                                  container)))))
+        (worktree/require-registered container tree destination)
+        (when (and destination
+                   (cl-some (lambda (plan)
+                              (or (project/path/under-truename-p destination (nth 2 plan))
+                                  (project/path/under-truename-p (nth 2 plan) destination)))
+                            plans))
+          (user-error "Worktree destinations overlap: %s" destination))
+        (project/operation/check-no-active-processes tree)
+        (project/operation/check-clean-buffers tree)
+        (worktree/check-clean-checkout tree)
+        (push (list container tree destination) plans)))
+    (setq plans (nreverse plans))
+    (when (org/selection/confirm
+           (format "%s %d worktree(s)? " operation (length plans))
+           (mapcar (lambda (plan)
+                     (if move (concat (nth 1 plan) " -> " (nth 2 plan)) (nth 1 plan)))
+                   plans))
+      (let (completed)
+        (while plans
+          (pcase-let* ((`(,container ,tree ,destination) (pop plans))
+                       (parent (file-name-directory (directory-file-name tree)))
+                       (git-argument (if move "move" "remove"))
+                       (applied nil))
+            (condition-case err
+                (progn
+                  (worktree/require-registered container tree destination)
+                  (project/operation/check-no-active-processes tree)
+                  (project/operation/check-clean-buffers tree)
+                  (worktree/check-clean-checkout tree)
+                  (let ((buffers (project/operation/buffer-paths-in tree))
+                        (remembered (seq-filter (lambda (root)
+                                                 (and (not (file-remote-p root))
+                                                      (file-equal-p root tree)))
+                                               (project/index/remembered-roots)))
+                        (new-tree (and destination (file-name-as-directory (file-truename destination)))))
+                    (when move
+                      (pcase-dolist (`(,buffer ,file ,_directory) buffers)
+                        (when file (project/operation/check-visited-version buffer)))
+                      (make-directory (file-name-directory (directory-file-name new-tree)) t))
+                    (apply #'project/git/run container "--git-dir=.bare" "worktree" git-argument
+                           "--" (directory-file-name tree)
+                           (when new-tree (list (directory-file-name new-tree))))
+                    (setq applied (if new-tree (concat "Git moved checkout to " new-tree)
+                                    "Git removed checkout"))
+                    (dolist (frame (frame-list))
+                      (let ((tabs (tab-bar-tabs frame)))
+                        (dolist (tab tabs)
+                          (when (and (equal container (alist-get 'my/project-container (cdr tab)))
+                                     (equal tree (alist-get 'worktree/current (cdr tab))))
+                            (setf (alist-get 'worktree/current (cdr tab)) new-tree)))
+                        (tab-bar-tabs-set tabs frame)))
+                    (pcase-dolist (`(,buffer ,file ,directory) buffers)
+                      (with-current-buffer buffer
+                        (when directory
+                          (setq default-directory
+                                (if new-tree
+                                    (file-name-as-directory
+                                     (project/path/rebase directory tree new-tree))
+                                  parent)))
+                        (if new-tree
+                            (progn
+                              (when file
+                                (set-visited-file-name (project/path/rebase file tree new-tree) t t))
+                              (when (derived-mode-p 'dired-mode)
+                                (setq dired-directory default-directory)
+                                (revert-buffer)))
+                          (when (or file (not buffer-file-name))
+                            (unless (kill-buffer buffer)
+                              (message "Worktree %s removed but buffer %s remains"
+                                       tree (buffer-name buffer)))))))
+                    (dolist (root remembered)
+                      (project/index/forget-root root))
+                    (when (and new-tree remembered)
+                      (project/index/remember-root new-tree)))
+                  (push tree completed))
+              ((error quit)
+               (user-error "Completed: %s. Failed: %s (%s%s). Unattempted: %s"
+                           (or (reverse completed) "none") tree
+                           (if applied (concat applied ". ") "") (error-message-string err)
+                           (or (mapcar #'cadr plans) "none"))))))
+        (message "%s: %d worktree(s)" operation (length completed))))))
 
-(require 'org)
-(require 'org-capture)
-(require 'org-refile)
+(defun worktree/move (&optional targets)
+  "Move existing selected worktrees, retaining their branches."
+  (interactive)
+  (worktree/confirm-and-apply targets t))
+
+(defun worktree/delete (&optional targets)
+  "Remove existing selected worktrees, retaining their branches and notes."
+  (interactive)
+  (worktree/confirm-and-apply targets nil))
+
+(defun worktree/copy-identifier (&optional targets field)
+  "Copy the path or branch FIELD of TARGETS or the current worktree."
+  (interactive)
+  (let ((field (collect/read-copy-field field "Worktree field: " '("Path" "Branch" "Branch ref"))))
+    (collect/copy-strings
+     (cl-loop for (container . tree) in (worktree/resolve-targets targets t)
+              do (worktree/require-registered container tree)
+              collect
+              (if (member field '("Branch" "Branch ref"))
+                  (let ((ref (string-trim-right (project/git/run tree "symbolic-ref" "HEAD") "\n")))
+                    (unless (string-prefix-p "refs/heads/" ref)
+                      (user-error "No attached branch in %s" tree))
+                    (if (equal field "Branch")
+                        (string-remove-prefix "refs/heads/" ref)
+                      (project/git/run tree "show-ref" "--verify" "--quiet" ref)
+                      ref))
+                tree)))))
+
+(defvar-keymap worktree/actions-map
+  "o" #'worktree/open
+  "r" #'worktree/move
+  "d" #'worktree/delete
+  "w" #'worktree/copy-identifier)
+
+(collect/register-actions 'my/worktree 'worktree/actions-map
+                          #'worktree/open #'worktree/move #'worktree/delete
+                          #'worktree/copy-identifier)
+
+;; SECTION: Managed notes
+
+(require 'org-id)
 
 (defun project/context/update-after-org-visit (container origin)
   "Select CONTAINER after an Org visit, preserving its worktree."
@@ -1972,21 +2566,30 @@ With PRESERVE, visit the source file's counterpart and numeric position."
       (user-error "Unavailable project note: %s" file))
     container))
 
-(defun picker/note/read (archived)
-  (let* ((container (project/context/resolve nil t))
-         (directory (note/resolve-directory container archived))
+(defun note/candidates (container archived)
+  "Return the Org note paths for CONTAINER, labeled relative to their store."
+  (let* ((directory (note/resolve-directory container archived))
          (files (when (file-directory-p directory)
-                  (directory-files-recursively directory "\\.org\\'")))
-         (candidates
-          (cl-loop for file in files
-                   when (and (project/path/under-truename-p file directory)
-                             (not (file-symlink-p file)) (file-regular-p file))
-                   collect (cons (file-relative-name file directory) file))))
+                  (directory-files-recursively directory "\\.org\\'"))))
+    (cl-loop for file in files
+             when (and (project/path/under-truename-p file directory)
+                       (not (file-symlink-p file)) (file-regular-p file))
+             collect (cons (file-relative-name file directory) file))))
+
+(defun picker/note/read (archived)
+  (let ((container (project/context/resolve nil t)))
     (pcase-let ((`(,scope ,name . ,_) (project/resolve-paths container)))
-      (picker/read-target
+      (picker/read-source
        (if archived 'my/project-archived-note 'my/project-note)
        (format "%s for %s/%s: " (if archived "Archived note" "Note") scope name)
-       candidates))))
+       (lambda () (note/candidates container archived))))))
+
+(defun picker/note/list ()
+  "Collect active notes of the selected managed project."
+  (interactive)
+  (let ((container (project/context/resolve nil t)))
+    (collect/show 'my/project-note #'note/open
+                  (lambda () (note/candidates container nil)))))
 
 (defun note/require-unused-path (file directory)
   "Validate a new path FILE under DIRECTORY, including symlink boundaries."
@@ -2025,7 +2628,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
           (project/context/update-after-org-visit container origin))))))
 
 (defun note/archive/open (targets)
-  (interactive "s")
+  (interactive (list (list (picker/note/read t))))
   (note/open targets t))
 
 (defun picker/note/archive/list ()
@@ -2161,6 +2764,58 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   (interactive (list (list (picker/note/read t))))
   (note/confirm-and-apply-operation 'restore targets))
 
+(defun note/copy-identifier (&optional targets field)
+  "Copy the path or a document FIELD of TARGETS or the current managed note."
+  (interactive)
+  (let ((field (collect/read-copy-field field "Note field: "
+                                        '("Path" "Relative path" "Title" "Org ID"))))
+    (collect/copy-strings
+     (cl-loop
+      for file in (or (collect/resolve-targets targets)
+                      (list (or (and buffer-file-name
+                                     (or (ignore-error user-error
+                                           (note/require-project buffer-file-name nil))
+                                         (ignore-error user-error
+                                           (note/require-project buffer-file-name t)))
+                                     buffer-file-name)
+                                (picker/note/read nil))))
+      for container = (car (project/resolve-location file))
+      for archived = (and container
+                          (project/path/under-truename-p file (note/resolve-directory container t)))
+      for value =
+      (progn
+        (note/require-project file archived)
+        (pcase field
+          ((or 'nil "Path") file)
+          ("Relative path" (file-relative-name file (note/resolve-directory container archived)))
+          ((or "Title" "Org ID")
+           (let ((visiting (find-buffer-visiting file)))
+             (with-temp-buffer
+               (if visiting
+                   (insert (with-current-buffer visiting
+                             (save-restriction
+                               (widen)
+                               (buffer-substring-no-properties (point-min) (point-max)))))
+                 (insert-file-contents file))
+               (let ((major-mode 'org-mode)
+                     (case-fold-search t))
+                 (goto-char (point-min))
+                 (pcase field
+                   ("Title"
+                    (catch 'title
+                      (while (re-search-forward "^[ \t]*#\\+title:[ \t]*" nil t)
+                        (when-let* ((element (org-element-at-point))
+                                    ((org-element-type-p element 'keyword))
+                                    (title (org-element-property :value element))
+                                    ((not (string-empty-p title))))
+                          (throw 'title title)))))
+                   ("Org ID"
+                    (when (org-before-first-heading-p)
+                      (org-entry-get (point) "ID"))))))))))
+      unless (and value (not (string-empty-p value)))
+      do (user-error "Note field %s is unavailable for %s" field file)
+      collect value))))
+
 (defun note/search-projects (containers)
   "Search active Org notes belonging to CONTAINERS."
   (require 'consult)
@@ -2197,6 +2852,24 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                          (or (equal scope "both")
                              (equal scope (car (project/resolve-paths container)))))
                        (project/index/managed-roots)))))
+
+(defvar note/actions-map
+  (define-keymap "o" #'note/open "r" #'note/rename
+                 "d" #'note/delete "h" #'note/archive
+                 "w" #'note/copy-identifier))
+(defvar note/archive/actions-map
+  (define-keymap "o" #'note/archive/open "R" #'note/restore
+                 "w" #'note/copy-identifier))
+
+(collect/register-actions 'my/project-note 'note/actions-map
+                          #'note/open #'note/rename
+                          #'note/delete #'note/archive #'note/copy-identifier)
+(collect/register-actions 'my/project-archived-note 'note/archive/actions-map
+                          #'note/archive/open #'note/restore #'note/copy-identifier)
+
+;; SECTION: Tasks
+;; Org agenda uses org-agenda (t a). The Org capture template T captures a
+;; managed task. Markdown-local t b and t B send code through Text delivery.
 
 (defun task/section-position (archived &optional create)
   "Return the position of the top-level task section in the current Org buffer."
@@ -2259,35 +2932,62 @@ With PRESERVE, visit the source file's counterpart and numeric position."
               scope name buffer-file-name (line-number-at-pos) (org-get-todo-state)
               (string-join (org-get-outline-path t) " / ")))))
 
+(defun task/candidates (container archived)
+  "Return task rows for CONTAINER with their source character ticks."
+  (let ((file (project/overview/resolve-file container))
+        candidates)
+    (when (file-regular-p file)
+      (with-current-buffer (find-file-noselect file)
+        (org-with-wide-buffer
+         (when-let* ((section (task/section-position archived)))
+           (goto-char section)
+           (let ((end (save-excursion (org-end-of-subtree t t)))
+                 (tick (buffer-chars-modified-tick)))
+             (while (progn (outline-next-heading) (< (point) end))
+               (when-let* ((marker (task/marker-at-point archived)))
+                 (push (cons (task/format-label marker container) (cons marker tick))
+                       candidates))))))))
+    (nreverse candidates)))
+
+(defun task/snapshot-marker (target)
+  "Return TARGET's marker, requiring a refresh after source edits or reload."
+  (if (markerp target)
+      target
+    (let* ((marker (car target))
+           (buffer (marker-buffer marker)))
+      (unless (and buffer
+                   (with-current-buffer buffer
+                     (and (= (buffer-chars-modified-tick) (cdr target))
+                          (verify-visited-file-modtime buffer))))
+        (user-error "Task source changed or closed. Refresh the list with g r"))
+      marker)))
+
 (defun picker/task/read (archived)
-  (let* ((container (project/context/resolve nil t))
-         (file (project/overview/resolve-file container))
-         candidates)
-    (unless (file-regular-p file)
-      (user-error "Project overview is missing: %s" file))
-    (with-current-buffer (find-file-noselect file)
-      (org-with-wide-buffer
-       (when-let* ((section (task/section-position archived)))
-         (goto-char section)
-         (let ((end (save-excursion (org-end-of-subtree t t))))
-           (while (progn (outline-next-heading) (< (point) end))
-             (when-let* ((marker (task/marker-at-point archived)))
-               (push (cons (task/format-label marker container) marker) candidates)))))))
-    (picker/read-target (if archived 'my/project-archived-task 'my/project-task)
-                       (if archived "Archived task: " "Task: ")
-                       (nreverse candidates))))
+  (let ((container (project/context/resolve nil t)))
+    (picker/read-source (if archived 'my/project-archived-task 'my/project-task)
+                        (if archived "Archived task: " "Task: ")
+                        (lambda () (task/candidates container archived)))))
+
+(defun picker/task/list ()
+  "Collect active tasks of the selected managed project."
+  (interactive)
+  (let ((container (project/context/resolve nil t)))
+    (collect/show 'my/project-task #'task/open
+                  (lambda () (task/candidates container nil)))))
 
 (defun task/open (targets &optional archived)
   "Visit selected task headings, leaving the last task displayed."
   (interactive (list (list (picker/task/read nil))))
-  (let ((origin (current-buffer))
-        (markers (collect/resolve-targets targets)))
+  (let* ((origin (current-buffer))
+         (snapshots (collect/resolve-targets targets))
+         (markers (mapcar #'task/snapshot-marker snapshots)))
     (when (or (not (or (cdr markers) (collect/explicitly-marked-p targets)))
               (org/selection/confirm
                (format "Visit %d selected tasks? " (length markers))
                (mapcar (lambda (marker)
                          (task/format-label marker (task/require-project marker archived)))
                        markers)))
+      (mapc #'task/snapshot-marker snapshots)
       (dolist (marker markers)
         (let ((container (task/require-project marker archived)))
           (switch-to-buffer (marker-buffer marker))
@@ -2298,7 +2998,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
           (project/context/update-after-org-visit container origin))))))
 
 (defun task/archive/open (targets)
-  (interactive "s")
+  (interactive (list (list (picker/task/read t))))
   (task/open targets t))
 
 (defun picker/task/archive/list ()
@@ -2323,7 +3023,8 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 
 (defun task/confirm-and-apply-operation (operation targets)
   "Apply heading OPERATION to current Org markers from TARGETS."
-  (let* ((markers (delete-dups (collect/resolve-targets targets)))
+  (let* ((snapshots (collect/resolve-targets targets))
+         (markers (delete-dups (mapcar #'task/snapshot-marker snapshots)))
          (archived (eq operation 'restore))
          (subtree (memq operation '(delete archive restore)))
          plans state)
@@ -2374,6 +3075,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                          (concat (nth 1 plan) " -> " (nth 2 plan))
                        (nth 1 plan)))
                    plans))
+      (mapc #'task/snapshot-marker snapshots)
       (let (completed)
         (while plans
           (pcase-let ((`(,marker ,label ,value) (pop plans)))
@@ -2454,15 +3156,14 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                       (file-equal-p buffer-file-name (project/overview/resolve-file container))))
            (org-with-wide-buffer (task/marker-at-point nil)))
          (picker/task/read nil)))))
-  (let ((markers (collect/resolve-targets targets)))
-    (if (or (cdr markers) (collect/explicitly-marked-p targets))
-        (task/confirm-and-apply-operation 'state markers)
-      (task/open markers)
-      (let ((org-todo-key-trigger t)
-            (org-use-fast-todo-selection (or org-use-fast-todo-selection t))
-            (current-prefix-arg nil)
-            (mark-active nil))
-        (call-interactively #'org-todo)))))
+  (if (or (cdr (ensure-list targets)) (collect/explicitly-marked-p targets))
+      (task/confirm-and-apply-operation 'state targets)
+    (task/open targets)
+    (let ((org-todo-key-trigger t)
+          (org-use-fast-todo-selection (or org-use-fast-todo-selection t))
+          (current-prefix-arg nil)
+          (mark-active nil))
+      (call-interactively #'org-todo))))
 
 (defun task/archive (targets)
   (interactive (list (list (picker/task/read nil))))
@@ -2472,16 +3173,45 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   (interactive (list (list (picker/task/read t))))
   (task/confirm-and-apply-operation 'restore targets))
 
-(defvar my/workflow-life-file)
+(defun task/copy-identifier (&optional targets field)
+  "Copy the title or an existing FIELD of TARGETS or the task at point."
+  (interactive)
+  (let ((field (collect/read-copy-field field "Task field: "
+                                        '("Title" "Locator" "Org ID" "Org ID link"))))
+    (collect/copy-strings
+     (cl-loop
+      for target in (or (collect/resolve-targets targets)
+                        (list (or (and (derived-mode-p 'org-mode)
+                                       (org-with-wide-buffer
+                                        (or (task/marker-at-point nil) (task/marker-at-point t))))
+                                  (picker/task/read nil))))
+      for marker = (task/snapshot-marker target)
+      for value =
+      (org-with-point-at marker
+        (beginning-of-line)
+        (let ((archived (org-in-archived-heading-p)))
+          (task/require-project marker archived)
+          (pcase field
+            ((or 'nil "Title") (org-get-heading t t t t))
+            ("Locator" (format "%s:%d %s" buffer-file-name (line-number-at-pos)
+                               (string-join (org-get-outline-path t) " / ")))
+            ((or "Org ID" "Org ID link")
+             (when-let* ((id (org-entry-get (point) "ID"))
+                         ((not (string-empty-p id))))
+               (if (equal field "Org ID link") (concat "id:" id) id))))))
+      unless value do (user-error "Task field %s is unavailable" field)
+      collect value))))
+
+(defvar org/life/file)
 
 (defun task/agenda/with-project-files (function &rest args)
   "Supply indexed overviews while FUNCTION builds or refreshes an agenda."
   (let ((org-agenda-files
          (delete-dups
           (append (org-agenda-files t)
-                  (when (and (boundp 'my/workflow-life-file)
-                             (file-readable-p my/workflow-life-file))
-                    (list my/workflow-life-file))
+                  (when (and (boundp 'org/life/file)
+                             (file-readable-p org/life/file))
+                    (list org/life/file))
                   (cl-loop for container in (project/index/managed-roots)
                            for file = (condition-case nil
                                           (project/overview/resolve-file container)
@@ -2490,47 +3220,49 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                            collect file)))))
     (apply function args)))
 
-(with-eval-after-load 'org-agenda
+(use-package org-agenda
+  :defer t
+  :config
   (advice-add 'org-agenda :around #'task/agenda/with-project-files)
   (advice-add 'org-agenda-redo :around #'task/agenda/with-project-files))
 
-(defvar my/project-note-actions
-  (define-keymap "o" #'note/open "r" #'note/rename
-                 "d" #'note/delete "h" #'note/archive))
-(defvar my/project-archived-note-actions
-  (define-keymap "o" #'note/archive/open "R" #'note/restore))
-(defvar my/project-task-actions
+(defvar task/actions-map
   (define-keymap "o" #'task/open "r" #'task/rename
                  "d" #'task/delete "s" #'task/set-state
-                 "h" #'task/archive))
-(defvar my/project-archived-task-actions
-  (define-keymap "o" #'task/archive/open "R" #'task/restore))
+                 "h" #'task/archive "w" #'task/copy-identifier))
+(defvar task/archive/actions-map
+  (define-keymap "o" #'task/archive/open "R" #'task/restore
+                 "w" #'task/copy-identifier))
 
-(with-eval-after-load 'embark
-  (collect/register-actions 'my/project-note 'my/project-note-actions
-                               #'note/open #'note/rename
-                               #'note/delete #'note/archive)
-  (collect/register-actions 'my/project-archived-note 'my/project-archived-note-actions
-                               #'note/archive/open #'note/restore)
-  (collect/register-actions 'my/project-task 'my/project-task-actions
-                               #'task/open #'task/rename
-                               #'task/delete #'task/set-state
-                               #'task/archive)
-  (collect/register-actions 'my/project-archived-task 'my/project-archived-task-actions
-                               #'task/archive/open #'task/restore))
-;;; Completion
+(collect/register-actions 'my/project-task 'task/actions-map
+                          #'task/open #'task/rename
+                          #'task/delete #'task/set-state
+                          #'task/archive #'task/copy-identifier)
+(collect/register-actions 'my/project-archived-task 'task/archive/actions-map
+                          #'task/archive/open #'task/restore #'task/copy-identifier)
+
+;; SECTION: Completion
+;; Native completion keys navigate candidates with minibuffer-next-completion
+;; and minibuffer-previous-completion, or next-completion and
+;; previous-completion in *Completions*. M-g M-c calls switch-to-completions.
+;; S-RET calls minibuffer-complete-and-exit. Insert C-SPC calls
+;; completion-help-at-point. M-/ and C-M-/ call dabbrev-expand and
+;; dabbrev-completion. Leader s p toggles completion-preview-mode.
 
 (defvar consult-async-split-style)
-(setq consult-async-split-style nil)
 
-(require 'transient)
-(require 'xref)
+(use-package xref
+  :config
+  (setq xref-search-program (if (executable-find "rg") 'ripgrep 'grep)))
 
 (defvar ivy-do-completion-in-region)
+(defvar ivy--directory)
 (defvar ivy-height)
 (defvar ivy-height-alist)
+(defvar ivy-last)
 (defvar ivy-minibuffer-map)
 (defvar ivy-mode)
+(defvar ivy-regex)
 
 (declare-function consult-imenu "consult")
 (declare-function consult-isearch-history "consult")
@@ -2548,70 +3280,60 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 (declare-function ivy-occur "ivy")
 (declare-function swiper-isearch "swiper")
 
-(defconst my/completion-stack-default 'native-consult
+(defconst completion/stack-default 'native-consult
   "Completion stack applied when no saved preference is valid.")
 
-(defconst my/completion-stack-values '(native-consult ivy-counsel)
+(defconst completion/stack-values '(native-consult ivy-counsel)
   "Supported completion stack values.")
 
-(defvar my/completion-stack nil
+(defvar completion/stack nil
   "Completion stack whose frontend and Xref state is currently applied.")
 
-(defvar my/completion-stack-saved nil
+(defvar completion/stack-saved nil
   "Completion stack preference restored and persisted by Savehist.")
 
-(defvar my/completion-stack-native-reader
+(defvar completion/native/reader
   completing-read-function
   "Native value of `completing-read-function'.")
 
-(defvar my/completion-stack-native-completion-in-region-function
+(defvar completion/native/completion-in-region-function
   completion-in-region-function
   "Native value of `completion-in-region-function'.")
 
-(defvar my/completion-stack-native-xref-show-xrefs-function
+(defvar completion/native/xref-show-xrefs-function
   xref-show-xrefs-function
   "Native value of `xref-show-xrefs-function'.")
 
-(defvar my/completion-stack-native-xref-show-definitions-function
+(defvar completion/native/xref-show-definitions-function
   xref-show-definitions-function
   "Native value of `xref-show-definitions-function'.")
 
-(defvar my/completion-stack-which-key-configured nil
+(defvar completion/which-key-configured nil
   "Whether dynamic Which Key descriptions have been registered.")
 
-(defvar my/ivy-minibuffer-map-configured nil
+(defvar completion/ivy/minibuffer-map-configured nil
   "Whether profile-owned Ivy minibuffer bindings have been installed.")
 
-(defconst my/ivy-occur-display-buffer-rule
+(defconst completion/ivy/occur-display-buffer-rule
   '("\\`\\*ivy-occur\\(?: .+\\)?\\*\\(?:<[0-9]+>\\)?\\'"
     (display-buffer-same-window display-buffer-reuse-window))
   "Display Ivy Occur results in the window that launched the reader.")
 
 (defun completion/ivy/configure-minibuffer-map ()
   "Install the profile-owned Ivy minibuffer bindings once."
-  (unless my/ivy-minibuffer-map-configured
-    (keymap-set ivy-minibuffer-map "C-q" #'embark-collect)
-    (setq my/ivy-minibuffer-map-configured t)))
+  (unless completion/ivy/minibuffer-map-configured
+    (keymap-set ivy-minibuffer-map "C-q" #'completion/collect)
+    (setq completion/ivy/minibuffer-map-configured t)))
 
 (defun completion/ivy/configure ()
   "Apply the profile-owned Ivy settings."
   (completion/ivy/configure-minibuffer-map)
   (setq ivy-height 14)
-  (add-to-list 'display-buffer-alist my/ivy-occur-display-buffer-rule))
-
-(with-eval-after-load 'ivy
-  (completion/ivy/configure))
+  (add-to-list 'display-buffer-alist completion/ivy/occur-display-buffer-rule))
 
 (defun completion/counsel/configure ()
   "Apply the profile-owned Counsel settings."
   (ivy-configure 'counsel-M-x :initial-input ""))
-
-(with-eval-after-load 'counsel
-  (completion/counsel/configure))
-
-(with-eval-after-load 'swiper
-  (keymap-set swiper-map "C-q" #'ivy-occur)
-  (keymap-set swiper-all-map "C-q" #'ivy-occur))
 
 (defun completion/set-stack (stack)
   "Apply completion STACK without changing in-buffer completion.
@@ -2622,11 +3344,11 @@ while a minibuffer, completion-in-region session, or Transient is active."
    (list
     (intern
      (completing-read "Completion stack: "
-                      (mapcar #'symbol-name my/completion-stack-values)
+                      (mapcar #'symbol-name completion/stack-values)
                       nil t))))
-  (unless (memq stack my/completion-stack-values)
+  (unless (memq stack completion/stack-values)
     (user-error "Unsupported completion stack: %S" stack))
-  (unless (eq stack my/completion-stack)
+  (unless (eq stack completion/stack)
     (when (or (active-minibuffer-window)
               (seq-some
                (lambda (buffer)
@@ -2634,8 +3356,8 @@ while a minibuffer, completion-in-region session, or Transient is active."
                (buffer-list))
               (transient-active-prefix))
       (user-error "Finish the active completion or Transient before switching stacks"))
-    (let ((previous-stack my/completion-stack)
-          (previous-saved my/completion-stack-saved)
+    (let ((previous-stack completion/stack)
+          (previous-saved completion/stack-saved)
           (previous-ivy-mode (bound-and-true-p ivy-mode))
           (previous-reader completing-read-function)
           (previous-completion-in-region-function completion-in-region-function)
@@ -2649,29 +3371,29 @@ while a minibuffer, completion-in-region session, or Transient is active."
                   (require 'ivy)
                   (setq ivy-do-completion-in-region nil)
                   (unless (eq completion-in-region-function
-                              my/completion-stack-native-completion-in-region-function)
+                              completion/native/completion-in-region-function)
                     (error "Ivy activation would replace native completion-in-region"))
                   (ivy-mode 1)
                   (unless (and (eq completing-read-function
                                    #'ivy-completing-read)
                                (eq completion-in-region-function
-                                   my/completion-stack-native-completion-in-region-function))
+                                   completion/native/completion-in-region-function))
                     (error "Ivy did not preserve the completion frontend contract"))
                   (setq xref-show-xrefs-function
-                        my/completion-stack-native-xref-show-xrefs-function
+                        completion/native/xref-show-xrefs-function
                         xref-show-definitions-function
-                        my/completion-stack-native-xref-show-definitions-function))
+                        completion/native/xref-show-definitions-function))
               (when (bound-and-true-p ivy-mode)
                 (ivy-mode -1))
               (unless (and (eq completing-read-function
-                               my/completion-stack-native-reader)
+                               completion/native/reader)
                            (eq completion-in-region-function
-                               my/completion-stack-native-completion-in-region-function))
+                               completion/native/completion-in-region-function))
                 (error "Native completion frontend was not restored"))
               (setq xref-show-xrefs-function #'consult-xref
                     xref-show-definitions-function #'consult-xref))
-            (setq my/completion-stack stack
-                  my/completion-stack-saved stack))
+            (setq completion/stack stack
+                  completion/stack-saved stack))
         ((error quit)
          (condition-case nil
              (if previous-ivy-mode
@@ -2689,8 +3411,8 @@ while a minibuffer, completion-in-region session, or Transient is active."
                xref-show-xrefs-function previous-xref-show-xrefs-function
                xref-show-definitions-function
                previous-xref-show-definitions-function
-               my/completion-stack previous-stack
-               my/completion-stack-saved previous-saved)
+               completion/stack previous-stack
+               completion/stack-saved previous-saved)
          (signal (car condition) (cdr condition)))))))
 
 (defun completion/call-with-native (function &rest arguments)
@@ -2702,50 +3424,15 @@ while a minibuffer, completion-in-region session, or Transient is active."
 (defun completion/dispatch-command (native-command ivy-command)
   "Interactively call NATIVE-COMMAND or IVY-COMMAND for the applied stack."
   (call-interactively
-   (if (eq my/completion-stack 'ivy-counsel)
+   (if (eq completion/stack 'ivy-counsel)
        ivy-command
      native-command)))
-
-(defun picker/command/list ()
-  "Select and run a command with the applied completion stack."
-  (interactive)
-  (completion/dispatch-command
-   #'execute-extended-command #'counsel-M-x))
-
-(defun search/incremental ()
-  "Search incrementally in the current buffer with the applied stack."
-  (interactive)
-  (completion/dispatch-command #'isearch-forward #'swiper-isearch))
-
-(defun picker/kill-ring/list ()
-  "Select a kill-ring entry with the applied completion stack."
-  (interactive)
-  (completion/dispatch-command
-   #'consult-yank-from-kill-ring #'counsel-yank-pop))
-
-(defun picker/imenu/list ()
-  "Select an Imenu entry with the applied completion stack."
-  (interactive)
-  (completion/dispatch-command #'consult-imenu #'counsel-imenu))
-
-(defun picker/file/recent/list ()
-  "Select a recent file with the applied completion stack."
-  (interactive)
-  (completion/dispatch-command #'consult-recent-file #'counsel-recentf))
-
-(defun picker/isearch-history/list ()
-  "Select an Isearch history entry with native Consult presentation."
-  (interactive)
-  (if (eq my/completion-stack 'ivy-counsel)
-      (completion/call-with-native
-       #'call-interactively #'consult-isearch-history)
-    (call-interactively #'consult-isearch-history)))
 
 (defun completion/toggle-stack ()
   "Toggle between the native Consult and Ivy Counsel completion stacks."
   (interactive)
   (completion/set-stack
-   (if (eq my/completion-stack 'native-consult)
+   (if (eq completion/stack 'native-consult)
        'ivy-counsel
      'native-consult)))
 
@@ -2763,7 +3450,7 @@ while a minibuffer, completion-in-region session, or Transient is active."
   "Add the applied completion stack to Which Key BINDING."
   (cons (car binding)
         (format "toggle completion stack (%s)"
-                (or my/completion-stack my/completion-stack-default))))
+                (or completion/stack completion/stack-default))))
 
 (transient-define-prefix completion/stack-menu ()
   "Select the active completion stack."
@@ -2789,21 +3476,29 @@ while a minibuffer, completion-in-region session, or Transient is active."
              consult-xref
              consult-yank-from-kill-ring)
   :init
-  (setq consult-buffer-sources '(my/consult-live-buffer-source)))
+  (setq consult-async-split-style nil
+        consult-buffer-sources '(picker/buffer/consult/live-source)))
 
 (use-package ivy
   :preface
   (config/package/install-pinned
    'ivy '(:url "https://github.com/abo-abo/swiper.git")
    "0d02f5063d36ff4fa6138f0973c83c6d3874fba0")
-  :commands ivy-occur)
+  :commands ivy-occur
+  :init (setq ivy-case-fold-search-default t)
+  :config (completion/ivy/configure))
 
 (use-package swiper
   :preface
   (config/package/install-pinned
    'swiper '(:url "https://github.com/abo-abo/swiper.git")
    "0d02f5063d36ff4fa6138f0973c83c6d3874fba0")
-  :commands (swiper-all swiper-isearch))
+  :commands (swiper-all swiper-isearch)
+  :config
+  (keymap-set swiper-map "C-q" #'ivy-occur)
+  (dolist (map (list swiper-isearch-map swiper-all-map))
+    (keymap-set map "C-q" #'search/swiper/collect)
+    (keymap-set map "C-c C-o" #'ivy-occur)))
 
 (use-package counsel
   :preface
@@ -2814,7 +3509,8 @@ while a minibuffer, completion-in-region session, or Transient is active."
              counsel-imenu
              counsel-recentf
              counsel-switch-buffer
-             counsel-yank-pop))
+             counsel-yank-pop)
+  :config (completion/counsel/configure))
 
 (use-package embark
   :preface
@@ -2824,22 +3520,15 @@ while a minibuffer, completion-in-region session, or Transient is active."
   :demand t
   :bind ("C-c ." . embark-act)
   :config
-  (defvar-keymap my/embark-project-map
+  (add-hook 'embark-collect-mode-hook #'collect/enable-owned-mode)
+  (add-hook 'embark-candidate-collectors #'search/swiper/candidates -95)
+  (add-hook 'embark-candidate-collectors #'completion/list-candidates -90)
+  (add-to-list 'embark-around-action-hooks
+               '(embark-act-all collect/guard-act-all))
+  (defvar-keymap project/stock/actions-map
     "f" #'project-forget-project)
   (add-to-list 'embark-keymap-alist
-               '(project my/embark-project-map))
-  (keymap-set embark-collect-mode-map "m" #'embark-select))
-
-(defun picker/project/remembered/list ()
-  "Switch to a remembered project."
-  (interactive)
-  (project-switch-project
-   (completing-read
-    "Select remembered project: "
-    (completion-table-with-metadata
-     (project-known-project-roots)
-     '((category . project)))
-    nil t)))
+               '(project project/stock/actions-map)))
 
 (use-package embark-consult
   :preface
@@ -2864,10 +3553,7 @@ while a minibuffer, completion-in-region session, or Transient is active."
       completion-ignore-case t
       read-buffer-completion-ignore-case t
       read-file-name-completion-ignore-case t
-      case-fold-search t
-      search-upper-case nil
-      evil-ex-search-case 'insensitive
-      ivy-case-fold-search-default t)
+      case-fold-search t)
 
 (setq-default minibuffer-completion-auto-choose nil)
 
@@ -2898,14 +3584,38 @@ while a minibuffer, completion-in-region session, or Transient is active."
                    position 'mouse-face nil end)))))
       (cons type (nreverse candidates)))))
 
-(add-hook 'embark-candidate-collectors
-          #'completion/list-candidates -90)
+(defvar completion/collect-source nil
+  "Function that collects typed candidates from the active owned picker.")
+
+(defun completion/current-candidates ()
+  "Return the active completion reader's raw candidate strings."
+  (cdr (run-hook-with-args-until-success 'embark-candidate-collectors)))
+
+(defun completion/show-snapshot (category open build rows)
+  "Collect nonempty typed ROWS in CATEGORY with OPEN and a refresh BUILD."
+  (unless rows
+    (user-error "No candidates to collect"))
+  (let ((minibuffer-completion-table (completion-table-with-metadata nil `((category . ,category))))
+        (minibuffer-completion-predicate nil)
+        (completion-extra-properties nil))
+    (collect/show category open build rows)))
 
 (defun completion/collect ()
   "Collect candidates from the active native completion UI."
   (interactive)
   (if (minibufferp)
-      (embark-collect)
+      (cond
+       (completion/collect-source (funcall completion/collect-source))
+       (collect/picker-context
+        (pcase-let* ((`(,category ,candidates ,build) collect/picker-context)
+                     (map (symbol-value (alist-get category collect/action-maps)))
+                     (rows (delq nil (mapcar (lambda (match)
+                                              (assoc-string (or (car-safe match) match)
+                                                            candidates))
+                                            (completion/current-candidates)))))
+          (completion/show-snapshot
+           category (or (keymap-lookup map "o") (keymap-lookup map "RET")) build rows)))
+       (t (embark-collect)))
     (let (completion-window)
       (if (derived-mode-p 'completion-list-mode)
           (setq completion-window (selected-window))
@@ -2978,25 +3688,486 @@ while a minibuffer, completion-in-region session, or Transient is active."
           :exclusive 'no)))
 
 (add-hook 'completion-at-point-functions #'completion/file-at-point t)
-;; Buffer-local CAPFs run before global ones, so put file completion ahead of
-;; Eglot in managed buffers.  It returns nil for ordinary code identifiers.
-(add-hook 'eglot-managed-mode-hook
-          (lambda ()
-            (add-hook 'completion-at-point-functions
-                      #'completion/file-at-point -90 t)
-            (completion-preview-mode (if (eglot-managed-p) 1 -1))))
 
-(global-completion-preview-mode -1)
+(use-package completion-preview
+  :config (global-completion-preview-mode -1))
+
 (define-key evil-insert-state-map (kbd "C-SPC") #'completion-help-at-point)
 (define-key evil-insert-state-map (kbd "M-/") #'dabbrev-expand)
 (define-key evil-insert-state-map (kbd "C-M-/") #'dabbrev-completion)
 
-(keymap-global-set "C-x b" #'picker/buffer/list)
+;; SECTION: Commands
+
+(defun command/open (targets)
+  "Run the selected command in the buffer that opened the command picker."
+  (interactive (user-error "Select a command first"))
+  (let* ((rows (collect/resolve-targets targets))
+         (row (car rows)))
+    (when (cdr rows)
+      (user-error "Select one command"))
+    (unless (commandp (aref row 0))
+      (user-error "The selected command is unavailable"))
+    (switch-to-buffer (buffer/require-live (aref row 1)))
+    (execute-extended-command (aref row 2) (symbol-name (aref row 0)))))
+
+(defun command/copy-identifier (targets)
+  "Copy the exact selected Lisp command names."
+  (interactive (list (collect/marked-targets)))
+  (collect/copy-strings
+   (mapcar (lambda (target)
+             (let ((command (aref target 0)))
+               (unless (commandp command)
+                 (user-error "The selected command is unavailable"))
+               (symbol-name command)))
+           (collect/resolve-targets targets))))
+
+(defvar-keymap command/actions-map
+  "o" #'command/open
+  "w" #'command/copy-identifier)
+
+(collect/register-actions 'command/exact 'command/actions-map
+                          #'command/open #'command/copy-identifier)
+
+(defun picker/command/collect (source prefix)
+  "Collect command symbols selected in SOURCE with the original PREFIX."
+  (let* ((input (minibuffer-contents-no-properties))
+         (predicate minibuffer-completion-predicate)
+         (table minibuffer-completion-table)
+         (convert
+          (lambda (candidates)
+            (delq nil
+                  (mapcar (lambda (label)
+                            (let ((name (or (car-safe label) label)))
+                              (when-let* ((symbol (intern-soft name))
+                                          ((commandp symbol)))
+                                (cons (symbol-name symbol) (vector symbol source prefix)))))
+                          candidates))))
+         (build
+          (lambda ()
+            (when (buffer-live-p source)
+              (with-current-buffer source
+                (funcall convert (all-completions input table predicate)))))))
+    (completion/show-snapshot 'command/exact #'command/open build
+                              (funcall convert (completion/current-candidates)))))
+
+(defun picker/command/list ()
+  "Select and run a command with the applied completion stack."
+  (interactive)
+  (let* ((source (current-buffer))
+         (prefix current-prefix-arg)
+         (completion/collect-source
+          (lambda ()
+            (if (or (bound-and-true-p read-extended-command-mode)
+                    (and (memq 'ivy--queue-exhibit post-command-hook)
+                         (eq (ivy-state-caller ivy-last) 'counsel-M-x)))
+                (picker/command/collect source prefix)
+              (let (completion/collect-source)
+                (completion/collect))))))
+    (completion/dispatch-command #'execute-extended-command #'counsel-M-x)))
+
 (keymap-global-set "M-x" #'picker/command/list)
 
-;;; Pickers
+;; SECTION: Kill ring
 
-(require 'dired)
+(defun picker/kill-ring/read ()
+  "Select an exact kill-ring entry in the current editing context."
+  (let* ((position (point-marker))
+         (build (lambda ()
+                  (cl-loop for cell on kill-ring
+                           for index from 1
+                           for text = (car cell)
+                           collect
+                           (cons (format "%d  %s" index
+                                         (truncate-string-to-width
+                                          (replace-regexp-in-string "\n" "↵" text t t)
+                                          120 nil nil t))
+                                 (vector cell text position))))))
+    (picker/read-source 'kill-ring/entry "Kill ring: " build)))
+
+(defun kill-ring/require-entry (entry)
+  "Return ENTRY's original list cell if it is still live and unedited."
+  (let ((cell (aref entry 0)))
+    (unless (and (eq (car cell) (aref entry 1))
+                 (cl-loop for tail on kill-ring thereis (eq cell tail)))
+      (user-error "Kill-ring entry changed. Refresh the list with g r"))
+    cell))
+
+(defun kill-ring/yank-entry (targets)
+  "Yank the selected entry into its original editing buffer."
+  (interactive (list (list (picker/kill-ring/read))))
+  (let ((entries (collect/resolve-targets targets)))
+    (when (cdr entries)
+      (user-error "Yank requires one entry"))
+    (let* ((entry (car entries))
+           (cell (kill-ring/require-entry entry))
+           (position (aref entry 2)))
+      (unless (marker-buffer position)
+        (user-error "The original editing buffer is gone"))
+      (pop-to-buffer (marker-buffer position))
+      (goto-char position)
+      (barf-if-buffer-read-only)
+      (setq kill-ring-yank-pointer cell)
+      (let ((interprogram-paste-function nil))
+        (yank (and (consp current-prefix-arg) current-prefix-arg))))))
+
+(defun kill-ring/edit-entry (targets)
+  "Edit one original kill-ring entry in place."
+  (interactive (list (list (picker/kill-ring/read))))
+  (let ((entries (collect/resolve-targets targets)))
+    (when (cdr entries)
+      (user-error "Edit requires one entry"))
+    (let* ((entry (car entries))
+           (cell (kill-ring/require-entry entry))
+           (text (read-string "Edit kill: " (car cell))))
+      (setcar (kill-ring/require-entry entry) text))))
+
+(defun kill-ring/delete-entries (targets)
+  "Delete TARGETS by list cell and keep the yank pointer on a surviving tail."
+  (interactive
+   (list (or (collect/marked-targets 'kill-ring/entry)
+             (list (picker/kill-ring/read)))))
+  (let ((cells (mapcar #'kill-ring/require-entry (collect/resolve-targets targets))))
+    (while (memq kill-ring cells)
+      (setq kill-ring (cdr kill-ring)))
+    (cl-loop for tail on kill-ring
+             do (while (memq (cdr tail) cells)
+                  (setcdr tail (cddr tail))))
+    (unless (cl-loop for tail on kill-ring thereis (eq tail kill-ring-yank-pointer))
+      (setq kill-ring-yank-pointer kill-ring))))
+
+(defun kill-ring/copy-entries (targets)
+  "Copy the full text of the selected exact entries."
+  (interactive
+   (list (or (collect/marked-targets 'kill-ring/entry)
+             (list (picker/kill-ring/read)))))
+  (collect/copy-strings (mapcar (lambda (entry) (car (kill-ring/require-entry entry)))
+                              (collect/resolve-targets targets))))
+
+(defun picker/kill-ring/list ()
+  "Select and yank an exact kill-ring entry using the active completion stack."
+  (interactive)
+  (kill-ring/yank-entry (list (picker/kill-ring/read))))
+
+(defvar-keymap kill-ring/actions-map
+  "o" #'kill-ring/yank-entry
+  "e" #'kill-ring/edit-entry
+  "d" #'kill-ring/delete-entries
+  "w" #'kill-ring/copy-entries)
+
+(collect/register-actions 'kill-ring/entry 'kill-ring/actions-map
+                          #'kill-ring/yank-entry #'kill-ring/edit-entry
+                          #'kill-ring/delete-entries #'kill-ring/copy-entries)
+
+;; SECTION: Files
+;; C-q collects in file pickers. Dired TAB calls dired-subtree-toggle.
+
+(defun file/capture-context (&optional project-root)
+  "Capture the invoking buffer's directory and a read-only project-base resolver."
+  (let* ((directory default-directory)
+         (file buffer-file-name)
+         (override project-current-directory-override)
+         (container (tab/current-property 'my/project-container))
+         (checkout (worktree/current))
+         (remote (or (tramp-tramp-file-p directory)
+                     (tramp-tramp-file-p (or file directory))))
+         (remote-root
+          (when remote
+            (or project-root
+                (and override (tramp-tramp-file-p override) override)
+                (when-let* ((project (project--get-cached directory 'project-vc nil))
+                            ((not (eq project 'none))))
+                  (project-root project))))))
+    (cons directory
+          (lambda ()
+            (if remote
+                remote-root
+              (or project-root
+                  (let* ((location (project/resolve-location (or file directory)))
+                         (managed (or (car location) container)))
+                    (if managed
+                        (or (cadr location)
+                            (when (file-directory-p (expand-file-name ".bare" managed))
+                              (let* ((repository (expand-file-name ".bare" managed))
+                                     (usable
+                                      (seq-filter
+                                       (lambda (tree)
+                                         (ignore-error user-error
+                                           (worktree/check tree repository)))
+                                       (worktree/project/registered-paths managed))))
+                                (if (member checkout usable)
+                                    checkout
+                                  (and usable (picker/worktree/read usable))))))
+                      (if (and override (tramp-tramp-file-p override))
+                          override
+                        (when-let* ((project (project-current nil (or override directory))))
+                          (project-root project)))))))))))
+
+(defun file/relative-path (path base)
+  "Return the relative name of exact PATH below compatible BASE."
+  (unless base
+    (user-error "No base directory is available"))
+  (let* ((remote-path (tramp-tramp-file-p path))
+         (remote-base (tramp-tramp-file-p base))
+         (result
+          (cond
+           ((and remote-path remote-base)
+            (let ((file (tramp-dissect-file-name path))
+                  (directory (tramp-dissect-file-name base)))
+              (unless (and (string-prefix-p "/" (tramp-file-name-localname file))
+                           (string-prefix-p "/" (tramp-file-name-localname directory)))
+                (user-error "Relative copy requires absolute TRAMP paths"))
+              (let ((parts
+                     (mapcar (lambda (name)
+                               (prog1
+                                   (split-string
+                                    (expand-file-name
+                                     (file-name-quote (tramp-file-name-localname name)) "/")
+                                    "/" t)
+                                 (setf (tramp-file-name-localname name) nil)))
+                             (list file directory))))
+                (unless (equal file directory)
+                  (user-error "File and base use different remote locations"))
+                (let ((file-parts (cdr (car parts)))
+                      (base-parts (cdr (cadr parts))))
+                  (while (and file-parts base-parts
+                              (string-equal (car file-parts) (car base-parts)))
+                    (pop file-parts)
+                    (pop base-parts))
+                  (string-join (append (mapcar (lambda (_) "..") base-parts)
+                                       file-parts)
+                               "/")))))
+           ((or remote-path remote-base)
+            (user-error "File and base must both be local or share a remote location"))
+           (t
+            (let ((read-file-name-completion-ignore-case nil))
+              (file-relative-name path base))))))
+    (when (string-prefix-p "~" result)
+      (setq result (concat "./" result)))
+    (when (file-name-absolute-p result)
+      (user-error "Cannot make %s relative to %s" path base))
+    (if (string-empty-p result) "." result)))
+
+(defun file/require-existing (target)
+  "Return the exact existing filename carried by TARGET."
+  (let ((path (if (vectorp target) (aref target 0) target)))
+    (unless (and (stringp path) (or (file-exists-p path) (file-symlink-p path)))
+      (user-error "File no longer exists: %s" path))
+    path))
+
+(defun file/resolve-copy-path (path)
+  "Validate local PATH or use the captured TRAMP path without connecting."
+  (if (tramp-tramp-file-p path) path (file/require-existing path)))
+
+(defun file/read-existing (prompt)
+  "Read one exact existing file for an action described by PROMPT."
+  (read-file-name prompt nil buffer-file-name t))
+
+(defun file/open (targets)
+  "Open the exact existing files in TARGETS."
+  (interactive (list (file/read-existing "Open file: ")))
+  (dolist (path (mapcar #'file/require-existing (collect/resolve-targets targets)))
+    (find-file path)))
+
+(defun file/create (path)
+  "Visit a new file at PATH for editing and saving."
+  (interactive (list (read-file-name "Create file: ")))
+  (when (or (file-exists-p path) (file-symlink-p path))
+    (user-error "File already exists: %s" path))
+  (find-file path))
+
+(defvar dired-create-files-failures)
+(defvar dired-overwrite-confirmed)
+(defvar dired-recursive-deletes)
+
+(defun file/operate (targets operation &optional destination)
+  "Run native OPERATION for TARGETS, reading any DESTINATION before changes."
+  (require 'dired-aux)
+  (let* ((paths (mapcar #'file/require-existing (collect/resolve-targets targets)))
+         (common (when (eq destination 'directory)
+                   (read-directory-name "Destination directory: " nil nil t)))
+         (destinations
+          (pcase destination
+            ('directory
+             (mapcar (lambda (path)
+                       (expand-file-name (concat "./" (file-name-nondirectory
+                                                       (directory-file-name path)))
+                                         common))
+                     paths))
+            ('rename
+             (mapcar (lambda (path)
+                       (let ((directory (file-name-directory path)))
+                         (read-file-name (format "Rename %s to: " path)
+                                         directory nil nil (file-name-nondirectory path))))
+                     paths))))
+         (completed 0)
+         (dired-recursive-deletes dired-recursive-deletes)
+         dired-overwrite-confirmed
+         dired-create-files-failures)
+    (when destinations
+      (let ((seen (make-hash-table :test #'equal)))
+        (dolist (name destinations)
+          (when (or (file-exists-p name) (file-symlink-p name))
+            (user-error "Destination already exists: %s" name))
+          (let* ((canonical (directory-file-name (file-truename name)))
+                 (parent (locate-dominating-file (file-name-directory canonical) #'file-directory-p))
+                 (key (if (and parent (file-name-case-insensitive-p parent))
+                          (downcase canonical)
+                        canonical)))
+            (when (gethash key seen)
+              (user-error "Several files would have the same destination"))
+            (puthash key t seen)))))
+    (condition-case condition
+        (cl-loop for path in paths
+                 for name = (pop destinations)
+                 do (if name
+                        (funcall operation path name nil)
+                      (dired-delete-file path dired-recursive-deletes delete-by-moving-to-trash))
+                 unless dired-create-files-failures do (cl-incf completed)
+                 do (if name
+                        (dired-add-file name)
+                      (dired-remove-file path)
+                      (dired-clean-up-after-deletion path))
+                 when dired-create-files-failures
+                 do (user-error "Timestamp preservation failed after copying %s to %s" path name))
+      (error
+       (if (> completed 0)
+           (user-error "Completed %d of %d file operations before %s"
+                       completed (length paths) (error-message-string condition))
+         (signal (car condition) (cdr condition))))
+      (quit
+       (when (> completed 0)
+         (message "Completed %d of %d file operations" completed (length paths)))
+       (signal (car condition) (cdr condition))))))
+
+(defun file/rename (targets)
+  "Rename existing TARGETS, asking for a new name for each."
+  (interactive
+   (list (or (collect/marked-targets 'file/exact)
+             (file/read-existing "Rename file: "))))
+  (file/operate targets #'dired-rename-file 'rename))
+
+(defun file/delete (targets)
+  "Delete the exact existing TARGETS using Dired's deletion behavior."
+  (interactive
+   (list (or (collect/marked-targets 'file/exact)
+             (file/read-existing "Delete file: "))))
+  (when (yes-or-no-p (format "Delete %d selected file(s)? " (length (ensure-list targets))))
+    (file/operate targets nil)))
+
+(defun file/copy (targets)
+  "Copy the exact existing TARGETS to one directory."
+  (interactive
+   (list (or (collect/marked-targets 'file/exact)
+             (file/read-existing "Copy file: "))))
+  (file/operate targets #'dired-copy-file 'directory))
+
+(defun file/move (targets)
+  "Move the exact existing TARGETS to one directory."
+  (interactive
+   (list (or (collect/marked-targets 'file/exact)
+             (file/read-existing "Move file: "))))
+  (file/operate targets #'dired-rename-file 'directory))
+
+(defun file/copy-identifier (&optional targets field)
+  "Copy FIELD of the exact files in TARGETS or of the current file."
+  (interactive (list (when (memq (bound-and-true-p embark--type) '(file/exact file/recent))
+                       (collect/marked-targets))))
+  (let* ((dired-file (and (not targets) (derived-mode-p 'dired-mode)
+                         (dired-get-filename nil t)))
+         (visiting-file (unless (or targets dired-file) buffer-file-name))
+         (files (collect/resolve-targets
+                 (or targets dired-file visiting-file (file/read-existing "Copy file path: "))))
+         (paths
+          (if visiting-file
+              (list visiting-file)
+            (mapcar (lambda (target)
+                      (file/resolve-copy-path (if (vectorp target) (aref target 0) target)))
+                    files)))
+         (field (collect/read-copy-field field "File field: "
+                                         '("path" "basename" "directory" "project") 'path))
+         (context (if (vectorp (car files))
+                      (aref (car files) 1)
+                    (file/capture-context)))
+         (base (pcase field
+                 ('directory (car context))
+                 ('project (funcall (cdr context))))))
+    (collect/copy-strings
+     (mapcar (lambda (path)
+               (pcase field
+                 ('path path)
+                 ('basename (file-name-nondirectory (directory-file-name path)))
+                 ((or 'directory 'project) (file/relative-path path base))))
+             paths))))
+
+(defun file/copy-directory-relative (targets)
+  "Copy TARGETS relative to their captured source directory."
+  (interactive (list (collect/marked-targets)))
+  (file/copy-identifier targets 'directory))
+
+(defun file/copy-project-relative (targets)
+  "Copy TARGETS relative to their captured source project."
+  (interactive (list (collect/marked-targets)))
+  (file/copy-identifier targets 'project))
+
+(defvar-keymap file/actions-map
+  "o" #'file/open
+  "r" #'file/rename
+  "d" #'file/delete
+  "c" #'file/copy
+  "m" #'file/move
+  "w" #'file/copy-identifier
+  "W" #'file/copy-directory-relative
+  "P" #'file/copy-project-relative)
+
+(collect/register-actions 'file/exact 'file/actions-map
+                          #'file/open #'file/rename #'file/delete #'file/copy #'file/move
+                          #'file/copy-identifier #'file/copy-directory-relative
+                          #'file/copy-project-relative)
+
+(defun picker/file/recent/list ()
+  "Select a recent file with the applied completion stack."
+  (interactive)
+  (let* ((context (file/capture-context))
+         (completion/collect-source (lambda () (picker/file/recent/collect context))))
+    (completion/dispatch-command #'consult-recent-file #'counsel-recentf)))
+
+(defun picker/file/rows (paths context)
+  "Build exact typed file rows for PATHS and captured CONTEXT."
+  (mapcar (lambda (path) (cons path (vector path context)))
+          (delete-dups (copy-sequence paths))))
+
+(defun picker/file/dired/collect ()
+  "Collect marked Dired files, or all visible file rows when none are marked."
+  (interactive)
+  (let* ((source (current-buffer))
+         (context (file/capture-context))
+         (build
+          (lambda ()
+            (unless (buffer-live-p source)
+              (user-error "The original Dired buffer is gone"))
+            (with-current-buffer source
+              (picker/file/rows
+               (or (dired-get-marked-files nil 'marked)
+                   (save-excursion
+                     (goto-char (point-min))
+                     (cl-loop until (eobp)
+                              for file = (and (not (invisible-p (line-beginning-position)))
+                                              (dired-get-filename nil t))
+                              when (and file (not (member (file-name-nondirectory file)
+                                                          '("." ".."))))
+                              collect file
+                              do (forward-line 1))))
+               context)))))
+    (collect/show 'file/exact #'file/open build)))
+
+(use-package dired
+  :config
+  (keymap-set dired-mode-map "C-q" #'picker/file/dired/collect)
+  (keymap-set dired-mode-map "C-c w" #'file/copy-identifier)
+  (evil-define-key* '(normal visual) dired-mode-map
+    (kbd "C-q") #'picker/file/dired/collect
+    (kbd "C-c w") #'file/copy-identifier))
+
 (require 'files)
 
 (declare-function consult-fd "consult" (&optional dir initial))
@@ -3009,18 +4180,18 @@ while a minibuffer, completion-in-region session, or Transient is active."
 (defvar consult-async-split-style)
 (defvar consult-fd-args)
 (defvar consult-find-args)
-(defvar my/completion-stack)
+(defvar completion/stack)
 
-(defconst my/file-picker-fd-base-args
+(defconst picker/file/fd/base-args
   '("fd" "--full-path" "--color=never" "--type" "f" "--exclude" ".git")
   "Base fd arguments shared by Consult and the fzf adapter.")
 
-(defconst my/file-picker-remote-find-args
+(defconst picker/file/remote/find-args
   '("find" "." "-type" "d" "-name" ".git" "-prune" "-name" ""
     "-o" "-type" "f")
   "Portable remote find arguments used when fd is unavailable.")
 
-(defconst my/file-picker-fzf-default-args
+(defconst picker/file/fzf/default-args
   '("--root=project" "--hidden" "--no-ignore" "--case=insensitive")
   "Default saved arguments for recursive file discovery.")
 
@@ -3045,28 +4216,155 @@ while a minibuffer, completion-in-region session, or Transient is active."
   active
   export-buffer)
 
-(defvar my/file-picker-result nil
+(defvar picker/file/result nil
   "Dynamically bound result recorded when a file prompt exits early.")
 
-(defvar my/file-picker-active-ivy-fzf-session nil
+(defvar picker/file/fzf/active-session nil
   "Active repository-owned Ivy fzf session, or nil.")
 
-(defvar-local my/file-picker-kind nil
+(defvar-local picker/file/kind nil
   "Discovery kind of the current file picker minibuffer.")
 
-(defvar-local my/file-picker-root nil
+(defvar-local picker/file/root nil
   "Unabbreviated root of the current file picker minibuffer.")
 
-(defvar-keymap my/file-picker-minibuffer-map
+(defvar-keymap picker/file/minibuffer-map
   :doc "Keymap added locally to native file picker minibuffers."
   "C-c C-r" #'picker/file/toggle-discovery-mode)
 
-(defvar-keymap my/file-picker-ivy-fzf-map
+(defvar-keymap picker/file/fzf/map
   :doc "Keymap composed with Ivy for the repository-owned fzf reader."
   "C-c C-r" #'picker/file/toggle-discovery-mode
   "C-c p" #'picker/file/fzf/session/scope-to-project
-  "C-q" #'picker/file/fzf/session/export-to-dired
+  "C-q" #'completion/collect
   "C-c C-o" #'picker/file/fzf/session/export-to-dired)
+
+(defvar picker/file/collect-context nil
+  "Origin context of the current file picker.")
+
+(defun picker/file/expand-candidate (candidate directory)
+  "Resolve raw CANDIDATE below DIRECTORY without expanding a leading tilde."
+  (expand-file-name (if (string-prefix-p "~" candidate)
+                        (concat "./" candidate)
+                      candidate)
+                    directory))
+
+(defun picker/file/hierarchical/collect (root)
+  "Collect the exact visible file candidates below ROOT."
+  (let ((input (minibuffer-contents-no-properties))
+        (context picker/file/collect-context))
+    (if (bound-and-true-p ivy-mode)
+        (let* ((directory (or ivy--directory root))
+               (state ivy-last)
+               (filter ivy-regex)
+               (ignore-case (ivy--case-fold-p input))
+               (expand (lambda (name) (picker/file/expand-candidate name directory)))
+               (build (lambda ()
+                        (let ((ivy-last state)
+                              (case-fold-search ignore-case))
+                          (picker/file/rows
+                           (mapcar expand (ivy--re-filter filter (ivy--sorted-files directory)))
+                           context)))))
+          (completion/show-snapshot
+           'file/exact #'file/open build
+           (picker/file/rows (mapcar expand (completion/current-candidates)) context)))
+      (let* ((table minibuffer-completion-table)
+             (predicate minibuffer-completion-predicate)
+             (position (- (point) (minibuffer-prompt-end)))
+             (ignore-case completion-ignore-case)
+             (build
+              (lambda ()
+                (let* ((default-directory root)
+                       (completion-ignore-case ignore-case)
+                       (candidates (completion-all-completions input table predicate position))
+                       (tail (last candidates))
+                       (prefix (substitute-in-file-name (substring input 0 (or (cdr tail) 0)))))
+                  (when tail (setcdr tail nil))
+                  (picker/file/rows
+                   (mapcar (lambda (candidate)
+                             ;; The file table quotes dollars in completions for minibuffer insertion.
+                             (let ((name (replace-regexp-in-string "\\$\\$" "$" candidate t t)))
+                               (if (string-empty-p prefix)
+                                   (picker/file/expand-candidate name root)
+                                 (expand-file-name (concat prefix name) root))))
+                           candidates)
+                   context)))))
+        (completion/show-snapshot 'file/exact #'file/open build (funcall build))))))
+
+(defun picker/file/consult/collect (root builder)
+  "Collect the exact Consult find candidates below ROOT and retain BUILDER."
+  (let* ((context picker/file/collect-context)
+         (input (minibuffer-contents-no-properties))
+         (argv (car (funcall builder input)))
+         (paths (mapcar (lambda (candidate) (picker/file/expand-candidate candidate root))
+                        (completion/current-candidates)))
+         (build (lambda ()
+                  (when argv
+                    (let ((default-directory root))
+                      (with-temp-buffer
+                        (unless (eq 0 (apply #'process-file (car argv) nil t nil (cdr argv)))
+                          (user-error "File discovery failed below %s" root))
+                        (picker/file/rows
+                         (mapcar (lambda (candidate) (picker/file/expand-candidate candidate root))
+                                 (split-string (buffer-string) "\n" t))
+                         context)))))))
+    (completion/show-snapshot 'file/exact #'file/open build (picker/file/rows paths context))))
+
+(defun picker/file/fzf/collect (session args)
+  "Collect exact SESSION candidates and rerun the same query with ARGS."
+  (let* ((root (picker/file/fzf/session/root session))
+         (input (minibuffer-contents-no-properties))
+         (context picker/file/collect-context)
+         (rows (picker/file/rows
+                (mapcar (lambda (candidate) (picker/file/expand-candidate candidate root))
+                        (picker/file/fzf/session/candidates session))
+                context))
+         (build
+          (lambda ()
+            (let* ((session (picker/file/fzf/session/create :root root :generation 0 :active t))
+                   (picker/file/fzf/active-session session))
+              (unwind-protect
+                  (progn
+                    (picker/file/fzf/session/restart-for-query session args input)
+                    (let ((process (picker/file/fzf/session/fzf-process session)))
+                      (while (process-live-p process)
+                        (accept-process-output nil 0.05))
+                      (accept-process-output process)
+                      (unless (memq (process-exit-status process) '(0 1))
+                        (user-error "Fzf file discovery failed below %s" root)))
+                    (picker/file/rows
+                     (mapcar (lambda (candidate) (picker/file/expand-candidate candidate root))
+                             (picker/file/fzf/session/candidates session))
+                     context))
+                (picker/file/fzf/session/close session))))))
+    (completion/show-snapshot 'file/exact #'file/open build rows)))
+
+(defvar-keymap picker/file/recent/actions-map
+  "o" #'file/open
+  "w" #'file/copy-identifier
+  "W" #'file/copy-directory-relative
+  "P" #'file/copy-project-relative)
+
+(collect/register-actions 'file/recent 'picker/file/recent/actions-map
+                          #'file/open #'file/copy-identifier
+                          #'file/copy-directory-relative #'file/copy-project-relative)
+
+(defun picker/file/recent/collect (context)
+  "Collect exact recent file paths with the original file CONTEXT."
+  (let* ((directory (car context))
+         (ivy (eq completion/stack 'ivy-counsel))
+         (build
+          (lambda ()
+            (picker/file/rows
+             (mapcar (lambda (file) (expand-file-name file directory))
+                     (if ivy (counsel-recentf-candidates) recentf-list))
+             context)))
+         (rows
+          (picker/file/rows
+           (mapcar (lambda (file) (expand-file-name file directory))
+                   (completion/current-candidates))
+           context)))
+    (completion/show-snapshot 'file/recent #'file/open build rows)))
 
 (defun picker/file/record-jump-after-visit (source-marker visited-buffer)
   "Record SOURCE-MARKER after VISITED-BUFFER successfully changes buffers."
@@ -3076,18 +4374,18 @@ while a minibuffer, completion-in-region session, or Transient is active."
 
 (defun picker/file/configure-minibuffer (kind root)
   "Configure the current minibuffer for KIND below ROOT."
-  (setq-local my/file-picker-kind kind
-              my/file-picker-root root)
+  (setq-local picker/file/kind kind
+              picker/file/root root)
   (use-local-map
-   (make-composed-keymap my/file-picker-minibuffer-map (current-local-map))))
+   (make-composed-keymap picker/file/minibuffer-map (current-local-map))))
 
 (defun picker/file/toggle-discovery-mode ()
   "Exit the active file prompt and request its other discovery mode."
   (interactive)
-  (unless (and (minibufferp) my/file-picker-kind my/file-picker-root)
+  (unless (and (minibufferp) picker/file/kind picker/file/root)
     (user-error "No file picker is active"))
   (let ((input (minibuffer-contents-no-properties)))
-    (when (and (memq my/file-picker-kind '(hierarchical project))
+    (when (and (memq picker/file/kind '(hierarchical project))
                (string-match "\\`/\\([^/:]+\\):" input)
                (assoc-string (match-string 1 input) tramp-methods)
                (or (not (file-remote-p input))
@@ -3096,8 +4394,8 @@ while a minibuffer, completion-in-region session, or Transient is active."
                          (tramp-dissect-file-name input t))
                         ""))))
       (user-error "Complete the remote host before recursive search"))
-    (setq my/file-picker-result
-          (list (if (memq my/file-picker-kind '(hierarchical project))
+    (setq picker/file/result
+          (list (if (memq picker/file/kind '(hierarchical project))
                     'toggle-recursive
                   'toggle-hierarchical)
                 input))
@@ -3105,7 +4403,7 @@ while a minibuffer, completion-in-region session, or Transient is active."
 
 (defun picker/file/read-prompt-result (kind root function)
   "Run one KIND prompt below ROOT by calling FUNCTION."
-  (let ((my/file-picker-result nil)
+  (let ((picker/file/result nil)
         result)
     (condition-case nil
         (setq result
@@ -3115,7 +4413,7 @@ while a minibuffer, completion-in-region session, or Transient is active."
                           (picker/file/configure-minibuffer kind root))
                       (funcall function))))
       (quit
-       (setq result (or my/file-picker-result '(cancel)))))
+       (setq result (or picker/file/result '(cancel)))))
     result))
 
 (defun picker/file/consult/decode-literal-query (query)
@@ -3148,37 +4446,38 @@ while a minibuffer, completion-in-region session, or Transient is active."
         (read-initial (if (and initial (file-name-absolute-p initial))
                           (file-name-nondirectory initial)
                         initial)))
-    (picker/file/read-prompt-result
-     'hierarchical root
-     (lambda ()
-       (read-file-name "Find file: " read-root nil nil read-initial)))))
+    (let ((completion/collect-source (lambda () (picker/file/hierarchical/collect read-root))))
+      (picker/file/read-prompt-result
+       'hierarchical root
+       (lambda ()
+         (read-file-name "Find file: " read-root nil nil read-initial))))))
 
 (defun picker/file/project/read (project root initial)
   "Read one PROJECT file below ROOT with relative display and INITIAL text."
-  (let (candidates)
-    (dolist (file (project-files project))
-      (let ((absolute (if (file-name-absolute-p file)
-                          file
-                        (expand-file-name file root))))
-        (push (cons (file-relative-name absolute root) absolute) candidates)))
-    (setq candidates (nreverse candidates))
-    (unless candidates
-      (user-error "Project has no files"))
+  (let* ((context picker/file/collect-context)
+         (build (lambda ()
+                  (mapcar (lambda (path)
+                            (let ((absolute (expand-file-name path root)))
+                              (cons (file-relative-name absolute root)
+                                    (vector absolute context))))
+                          (project-files project)))))
     (picker/file/read-prompt-result
      'project root
      (lambda ()
-       (let* ((display
-               (completing-read
-                (format "Find file in %s: " root)
-                candidates nil t initial 'file-name-history))
-              (selected
-               (or (assoc-string display candidates)
-                   (assoc-string display candidates completion-ignore-case))))
-         (cdr selected))))))
+       (let* ((candidates (funcall build))
+              (collect/picker-context (list 'file/exact candidates build))
+              (display (completing-read
+                        (format "Find file in %s: " root)
+                        candidates nil t initial 'file-name-history))
+              (selected (or (assoc-string display candidates)
+                            (assoc-string display candidates completion-ignore-case))))
+         (unless selected
+           (user-error "Project has no files"))
+         (aref (cdr selected) 0))))))
 
 (defun picker/file/fd/build-argv (args)
   "Translate stack-neutral Transient ARGS into one fd argv list."
-  (let ((result (copy-sequence my/file-picker-fd-base-args)))
+  (let ((result (copy-sequence picker/file/fd/base-args)))
     (dolist (argument '("--hidden" "--no-ignore" "--follow"))
       (when (member argument args)
         (setq result (append result (list argument)))))
@@ -3215,22 +4514,28 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
                      "insensitive")))
       (user-error
        "Portable remote find supports only case-insensitive matching"))
-    (picker/file/read-prompt-result
-     'recursive root
-     (lambda ()
-       (if portable-find
-           (let ((consult-find-args
+    (require 'consult)
+    (pcase-let* ((consult-find-args
                   (if (member "--follow" args)
-                      (append '("find" "-L")
-                              (cdr my/file-picker-remote-find-args))
-                    my/file-picker-remote-find-args)))
-             (consult-find root initial))
-         (consult-fd root initial))))))
+                      (append '("find" "-L") (cdr picker/file/remote/find-args))
+                    picker/file/remote/find-args))
+                 (`(,prompt ,paths ,directory)
+                  (consult--directory-prompt (if portable-find "Find" "Fd") root))
+                 (default-directory directory)
+                 (builder (if portable-find
+                              (consult--find-make-builder paths)
+                            (consult--fd-make-builder paths)))
+                 (completion/collect-source
+                  (lambda () (picker/file/consult/collect directory builder))))
+      (picker/file/read-prompt-result
+       'recursive root
+       (lambda ()
+         (picker/file/expand-candidate (consult--find prompt builder initial) directory))))))
 
 (defun picker/file/fzf/session/current-generation-p (session generation)
   "Return non-nil when SESSION still owns GENERATION."
   (and (picker/file/fzf/session/active session)
-       (eq session my/file-picker-active-ivy-fzf-session)
+       (eq session picker/file/fzf/active-session)
        (= generation (picker/file/fzf/session/generation session))))
 
 (defun picker/file/fzf/session/stop-processes (session)
@@ -3254,8 +4559,8 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
         (picker/file/fzf/session/generation session)
         (1+ (picker/file/fzf/session/generation session)))
   (picker/file/fzf/session/stop-processes session)
-  (when (eq session my/file-picker-active-ivy-fzf-session)
-    (setq my/file-picker-active-ivy-fzf-session nil)))
+  (when (eq session picker/file/fzf/active-session)
+    (setq picker/file/fzf/active-session nil)))
 
 (defun picker/file/fzf/session/forward-fd-output (session generation process output)
   "Forward fd OUTPUT to SESSION fzf for GENERATION and PROCESS."
@@ -3361,8 +4666,8 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
                          (append
                           (if (member "--follow" args)
                               (append '("find" "-L")
-                                      (cdr my/file-picker-remote-find-args))
-                            my/file-picker-remote-find-args)
+                                      (cdr picker/file/remote/find-args))
+                            picker/file/remote/find-args)
                           '("-print0")))))
                   (list
                    "bash" "-c"
@@ -3420,7 +4725,7 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
 
 (defun picker/file/fzf/session/preview-current-file ()
   "Preview the current fzf candidate in the launching window."
-  (let* ((session my/file-picker-active-ivy-fzf-session)
+  (let* ((session picker/file/fzf/active-session)
          (candidate (and (boundp 'ivy-last)
                          ivy-last
                          (ivy-state-current ivy-last))))
@@ -3428,7 +4733,7 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
                (picker/file/fzf/session/active session)
                (stringp candidate)
                (not (string-empty-p candidate)))
-      (let ((file (expand-file-name
+      (let ((file (picker/file/expand-candidate
                    candidate
                    (picker/file/fzf/session/root session))))
         (when (file-regular-p file)
@@ -3451,7 +4756,7 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
 (defun picker/file/fzf/session/scope-to-project ()
   "Restrict the active fzf session to the current project root."
   (interactive)
-  (let ((session my/file-picker-active-ivy-fzf-session))
+  (let ((session picker/file/fzf/active-session))
     (unless (and session (picker/file/fzf/session/active session))
       (user-error "No safe fzf file session is active"))
     (let* ((enable-recursive-minibuffers t)
@@ -3460,21 +4765,21 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
                        (worktree/require-current)
                      (file-name-as-directory (project-root (project-current t)))))))
       (setf (picker/file/fzf/session/root session) root)
-      (setq-local my/file-picker-root root)
+      (setq-local picker/file/root root)
       (picker/file/fzf/session/restart-for-query session (transient-args 'picker/file/menu)
                                             (minibuffer-contents-no-properties)))))
 
 (defun picker/file/fzf/session/export-to-dired ()
   "Exit Ivy and open a Dired snapshot of the active safe fzf candidates."
   (interactive)
-  (let ((session my/file-picker-active-ivy-fzf-session))
+  (let ((session picker/file/fzf/active-session))
     (unless (and session
                  (picker/file/fzf/session/active session))
       (user-error "No safe fzf file session is active"))
     (let* ((root (picker/file/fzf/session/root session))
            (files
             (mapcar (lambda (candidate)
-                      (expand-file-name candidate root))
+                      (picker/file/expand-candidate candidate root))
                     (copy-sequence
                      (picker/file/fzf/session/candidates session)))))
       (unless files
@@ -3500,8 +4805,9 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
            :origin-window (selected-window)
            :origin-window-start (window-start)
            :origin-point (point)))
-         (my/file-picker-active-ivy-fzf-session session)
-         (my/file-picker-result nil)
+         (picker/file/fzf/active-session session)
+         (completion/collect-source (lambda () (picker/file/fzf/collect session args)))
+         (picker/file/result nil)
          selected
          result)
     (unwind-protect
@@ -3510,8 +4816,8 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
               (setq selected
                     (minibuffer-with-setup-hook
                         (lambda ()
-                          (setq-local my/file-picker-kind 'recursive
-                                      my/file-picker-root root)
+                          (setq-local picker/file/kind 'recursive
+                                      picker/file/root root)
                           (setf
                            (picker/file/fzf/session/minibuffer session)
                            (current-buffer)))
@@ -3523,12 +4829,12 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
                        :dynamic-collection t
                        :require-match t
                        :initial-input initial
-                       :keymap my/file-picker-ivy-fzf-map
+                       :keymap picker/file/fzf/map
                        :sort nil
                        :update-fn #'picker/file/fzf/session/preview-current-file
                        :caller 'my/file-picker-ivy-fzf)))
             (quit
-             (setq result (or my/file-picker-result '(cancel)))))
+             (setq result (or picker/file/result '(cancel)))))
           (unless result
             (setq result
                   (if (buffer-live-p
@@ -3537,7 +4843,7 @@ When REMOTE is non-nil, prefer remote fd and use portable find otherwise."
                     (if (stringp selected)
                         (list
                          'selected
-                         (expand-file-name
+                         (picker/file/expand-candidate
                           selected
                           (picker/file/fzf/session/root session)))
                       '(cancel)))))
@@ -3557,7 +4863,7 @@ unchanged to the safe Ivy fzf reader."
                               (regexp-quote initial)
                             initial))
          result)
-    (if (eq my/completion-stack 'ivy-counsel)
+    (if (eq completion/stack 'ivy-counsel)
         (setq result (picker/file/fzf/read root initial args))
       (setq result
             (picker/file/consult/read-recursive
@@ -3574,6 +4880,7 @@ when KIND is `project'."
         (current-root root)
         (current-initial initial)
         (literal-initial (memq kind '(hierarchical project)))
+        (picker/file/collect-context (file/capture-context (and project root)))
         result)
     (unwind-protect
         (progn
@@ -3611,7 +4918,7 @@ when KIND is `project'."
                          literal-initial t)))
                 (`(toggle-hierarchical ,query)
                  (setq current-initial
-                       (if (eq my/completion-stack 'native-consult)
+                       (if (eq completion/stack 'native-consult)
                            (picker/file/consult/decode-literal-query query)
                          query)
                        current-kind 'hierarchical
@@ -3651,7 +4958,7 @@ when KIND is `project'."
 
 (transient-define-prefix picker/file/menu ()
   "Configure recursive file discovery for either completion stack."
-  :value my/file-picker-fzf-default-args
+  :value picker/file/fzf/default-args
   :remember-value '(export save)
   [["Scope"
     ("r" "Root" "--root="
@@ -3705,7 +5012,363 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
         (user-error "Enter an SSH alias, hostname, or user@host"))
       (picker/file/hierarchical/list (concat "/sshx:" destination ":~/")))))
 
-;;; Buffers and search
+;; SECTION: Buffers
+;; Global s-s invokes save-buffer.
+
+(defun buffer/use-project-root ()
+  "Set the current buffer's default directory to its project root."
+  (interactive)
+  (setq default-directory (project-root (project-current t))))
+
+(defun buffer/use-file-directory ()
+  "Set the current buffer's default directory to its file directory."
+  (interactive)
+  (unless buffer-file-name
+    (user-error "Current buffer is not visiting a file"))
+  (setq default-directory (file-name-directory buffer-file-name)))
+
+(defun buffer/copy-region-to-scratch (beg end)
+  (interactive "r")
+  (let ((input (buffer-substring beg end))
+        (new-buffer (get-buffer-create "*my-buffer*")))
+    (pop-to-buffer new-buffer)
+    (fundamental-mode)  ;; replace with desired mod
+    (insert input)))
+
+(defun buffer/copy-file-name-relative-to-directory ()
+  "Copy the visiting filename relative to this buffer's directory."
+  (interactive)
+  (unless buffer-file-name
+    (user-error "Current buffer is not associated with a file"))
+  (collect/copy-strings (list (file/relative-path buffer-file-name default-directory))))
+
+(defun buffer/copy-file-name-relative-to-project ()
+  "Copy the visiting filename relative to the active project checkout."
+  (interactive)
+  (unless buffer-file-name
+    (user-error "Current buffer is not associated with a file"))
+  (collect/copy-strings
+   (list (file/relative-path buffer-file-name (funcall (cdr (file/capture-context)))))))
+
+(defun buffer/require-live (buffer)
+  "Return the original BUFFER, or report a stale row."
+  (when (stringp buffer)
+    (user-error "Open the file before acting on its buffer"))
+  (unless (buffer-live-p buffer)
+    (user-error "The original buffer is gone"))
+  buffer)
+
+(defun buffer/open (targets)
+  "Switch to the original live buffers or visit the project files in TARGETS."
+  (interactive (list (current-buffer)))
+  (dolist (target (collect/resolve-targets targets))
+    (if (bufferp target)
+        (switch-to-buffer (buffer/require-live target))
+      (file/open target))))
+
+(defun buffer/create (name)
+  "Create an empty buffer named NAME."
+  (interactive (list (read-string "New buffer name: ")))
+  (when (or (string-empty-p name) (get-buffer name))
+    (user-error "Choose an unused buffer name"))
+  (switch-to-buffer (get-buffer-create name)))
+
+(defun buffer/rename (targets)
+  "Ask for a new name for each of the original live TARGETS."
+  (interactive
+   (list (or (collect/marked-targets 'buffer/exact)
+             (current-buffer))))
+  (let* ((buffers (mapcar #'buffer/require-live (collect/resolve-targets targets)))
+         (names (mapcar (lambda (buffer)
+                          (read-string (format "Rename %s to: " (buffer-name buffer))))
+                        buffers)))
+    (unless (= (length names) (length (delete-dups (copy-sequence names))))
+      (user-error "Several buffers would have the same name"))
+    (cl-mapc (lambda (buffer name)
+               (when (or (string-empty-p name)
+                         (and (get-buffer name) (not (eq buffer (get-buffer name)))))
+                 (user-error "Buffer name is unavailable: %s" name)))
+             buffers names)
+    (cl-mapc (lambda (buffer name)
+               (with-current-buffer (buffer/require-live buffer)
+                 (rename-buffer name)))
+             buffers names)))
+
+(defun buffer/save (targets)
+  "Save the original live TARGETS using native save prompts."
+  (interactive
+   (list (or (collect/marked-targets 'buffer/exact)
+             (current-buffer))))
+  (dolist (buffer (mapcar #'buffer/require-live (collect/resolve-targets targets)))
+    (with-current-buffer (buffer/require-live buffer)
+      (save-buffer))))
+
+(defun buffer/delete (targets)
+  "Kill the original live TARGETS using native buffer and process queries."
+  (interactive
+   (list (or (collect/marked-targets 'buffer/exact)
+             (current-buffer))))
+  (dolist (buffer (mapcar #'buffer/require-live (collect/resolve-targets targets)))
+    (unless (kill-buffer (buffer/require-live buffer))
+      (user-error "Stopped at %s" (buffer-name buffer)))))
+
+(defun buffer/copy-identifier (&optional targets field)
+  "Copy FIELD of live buffers or exact file paths in TARGETS."
+  (interactive (list (collect/marked-targets 'buffer/exact)))
+  (let ((field (collect/read-copy-field field "Buffer field: " '("name" "file") 'name)))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (if (stringp target)
+                   (file/resolve-copy-path target)
+                 (let ((buffer (buffer/require-live target)))
+                   (pcase field
+                     ('name (buffer-name buffer))
+                     ('file (buffer-file-name buffer))))))
+             (collect/resolve-targets (or targets (current-buffer)))))))
+
+(defvar-keymap buffer/actions-map
+  "o" #'buffer/open
+  "r" #'buffer/rename
+  "s" #'buffer/save
+  "d" #'buffer/delete
+  "w" #'buffer/copy-identifier)
+
+(collect/register-actions 'buffer/exact 'buffer/actions-map
+                          #'buffer/open #'buffer/rename #'buffer/save
+                          #'buffer/delete #'buffer/copy-identifier)
+
+(defun picker/buffer/rows (buffers)
+  "Build typed rows from the original live objects in BUFFERS."
+  (mapcar (lambda (buffer) (cons (buffer-name buffer) buffer)) buffers))
+
+(defun picker/buffer/collect-reader (build)
+  "Collect live buffer objects and exact virtual file paths from a buffer reader."
+  (let* ((candidates (completion/current-candidates))
+         (rows
+          (delq nil
+                (mapcar
+                 (lambda (candidate)
+                   (let* ((multi (get-text-property 0 'multi-category candidate))
+                          (identity (or (cdr multi)
+                                        (get-buffer candidate)
+                                        (cdr (assoc candidate
+                                                    (bound-and-true-p ivy--virtual-buffers))))))
+                     (when identity
+                       (cons (if multi (consult--tofu-strip candidate) candidate) identity))))
+                 candidates))))
+    (completion/show-snapshot 'buffer/exact #'buffer/open build rows)))
+
+
+(defconst picker/buffer/default-args
+  '("--case=insensitive" "--scope=all")
+  "Default saved arguments for buffer selection.")
+
+(defvar picker/buffer/consult/live-source
+  `(:name "Buffer"
+    :narrow ?b
+    :category buffer
+    :history buffer-name-history
+    :default t
+    :items
+    ,(lambda ()
+       (mapcar (lambda (buffer)
+                 (cons (buffer-name buffer) buffer))
+               (buffer-list)))
+    :action ,#'switch-to-buffer)
+  "Consult source containing only currently live buffers.")
+
+(defun picker/buffer/project/candidates (project)
+  "Return public project buffers and files as a completion alist."
+  (let* ((root (file-name-as-directory (project-root project)))
+         (buffers (project-buffers project))
+         result)
+    (dolist (buffer buffers)
+      (push (cons (format "%s (buffer)" (buffer-name buffer)) buffer) result))
+    (dolist (file (project-files project))
+      (let ((absolute (if (file-name-absolute-p file)
+                          file
+                        (expand-file-name file root))))
+        (unless (seq-some (lambda (buffer)
+                            (let ((buffer-file (buffer-file-name buffer)))
+                              (and buffer-file
+                                   (string-equal buffer-file absolute))))
+                          buffers)
+          (push (cons (file-relative-name absolute root) absolute) result))))
+    (nreverse result)))
+
+(transient-define-prefix picker/buffer/menu ()
+  "Configure buffer selection for either completion stack."
+  :value picker/buffer/default-args
+  :remember-value '(export save)
+  [["Matching"
+    ("c" "Case" "--case="
+     :choices '("insensitive" "sensitive")
+     :always-read t)
+    ("s" "Scope" "--scope="
+     :choices '("all" "project")
+     :always-read t)]
+   ["Actions"
+    ("RET" "Select buffer" picker/buffer/list)]])
+
+(defun picker/buffer/project/list ()
+  "Select a live project buffer or project file with the applied stack."
+  (interactive)
+  (if (eq completion/stack 'ivy-counsel)
+      (let* ((project (project-current t))
+             (build (lambda () (picker/buffer/project/candidates project))))
+        (buffer/open (picker/read-source 'buffer/exact "Project buffer: " build)))
+    (require 'consult)
+    (consult--with-project-f
+     (lambda ()
+       (let* ((root (consult--project-root))
+              (build
+               (lambda ()
+                 (let ((consult-project-function (lambda (_) root)))
+                   (cl-loop for symbol in consult-project-buffer-sources
+                            for source = (if (symbolp symbol) (symbol-value symbol) symbol)
+                            for enabled = (plist-get source :enabled)
+                            when (or (not enabled) (funcall enabled))
+                            append
+                            (mapcar (lambda (item) (if (consp item) item (cons item item)))
+                                    (consult--multi-items source))))))
+              (completion/collect-source (lambda () (picker/buffer/collect-reader build))))
+         (consult-buffer consult-project-buffer-sources))))))
+
+(defun picker/buffer/list ()
+  "Select a buffer with the applied completion stack and saved scope."
+  (interactive)
+  (let* ((args (transient-args 'picker/buffer/menu))
+         (completion-ignore-case (search/case-fold-p args))
+         (ivy-case-fold-search-default (search/ivy/case-fold-setting args)))
+    (if (string-equal (search/option-value "--scope=" args "all") "project")
+        (picker/buffer/project/list)
+      (picker/buffer/open/list))))
+
+(defun picker/buffer/context/list ()
+  "Select an open buffer in the current project or current directory."
+  (interactive)
+  (let* ((container (project/context/resolve t))
+         (project (unless container (project-current)))
+         (directory (expand-file-name default-directory))
+         (build
+          (lambda ()
+            (picker/buffer/rows
+             (cond
+              (container
+               (let ((notes (ignore-error user-error (project/notes/require-directory container))))
+                 (seq-filter
+                  (lambda (buffer)
+                    (let ((path (or (buffer-file-name buffer)
+                                    (buffer-local-value 'default-directory buffer))))
+                      (and path (not (file-remote-p path))
+                           (or (file-in-directory-p path container)
+                               (and notes (file-in-directory-p path notes))
+                               (member path (list container notes))))))
+                  (buffer-list))))
+              (project (project-buffers project))
+              (t (seq-filter
+                  (lambda (buffer)
+                    (equal directory
+                           (expand-file-name
+                            (buffer-local-value 'default-directory buffer))))
+                  (buffer-list))))))))
+    (buffer/open
+     (picker/read-source 'buffer/exact
+                        (if (or container project) "Project buffer: " "Directory buffer: ")
+                        build))))
+
+(defun picker/buffer/open/list ()
+  "Select an open buffer using the active completion stack."
+  (interactive)
+  (let* ((build (lambda () (picker/buffer/rows (buffer-list))))
+         (completion/collect-source (lambda () (picker/buffer/collect-reader build))))
+    (if (eq completion/stack 'ivy-counsel)
+        (search/call-with-abort-restoration #'counsel-switch-buffer)
+      (consult-buffer))))
+
+(keymap-global-set "C-x b" #'picker/buffer/list)
+
+;; SECTION: Search
+;; C-q collects in line, Imenu, Isearch history, and rg readers.
+;; C-c C-o exports with ivy-occur in Ivy line readers or opens a grep snapshot
+;; in the Ivy rg reader.
+
+(use-package isearch
+  :config (setq search-upper-case nil))
+
+(defun search/incremental ()
+  "Search incrementally in the current buffer with the applied stack."
+  (interactive)
+  (completion/dispatch-command #'isearch-forward #'swiper-isearch))
+
+(defun picker/imenu/list ()
+  "Select an Imenu entry with the applied completion stack."
+  (interactive)
+  (let* ((source (current-buffer))
+         (ivy (eq completion/stack 'ivy-counsel))
+         (completion/collect-source (lambda () (search/imenu/collect source ivy))))
+    (completion/dispatch-command #'consult-imenu #'counsel-imenu)))
+
+(defun picker/isearch-history/list ()
+  "Select an Isearch history entry with native Consult presentation."
+  (interactive)
+  (let* ((source (current-buffer))
+         (forward (if isearch-mode isearch-forward t))
+         (completion/collect-source (lambda () (search/history/collect source forward))))
+    (if (eq completion/stack 'ivy-counsel)
+        (completion/call-with-native
+         #'call-interactively #'consult-isearch-history)
+      (call-interactively #'consult-isearch-history))))
+
+(defun search/history/open (targets)
+  "Search in the original buffer for the selected history entry."
+  (interactive (user-error "Select an Isearch history entry first"))
+  (let* ((rows (collect/resolve-targets targets))
+         (row (car rows))
+         (query (aref row 0))
+         (kind (aref row 1)))
+    (when (cdr rows)
+      (user-error "Select one Isearch history entry"))
+    (switch-to-buffer (buffer/require-live (aref row 2)))
+    (let (search-default-mode)
+      (isearch-mode (aref row 3) (eq kind ?r) nil nil
+                    (get-text-property 0 'isearch-regexp-function query)))
+    (isearch-update-from-string-properties query)
+    (isearch-process-search-string query (mapconcat #'isearch-text-char-description query ""))))
+
+(defun search/history/copy-entry (targets &optional field)
+  "Copy the original query or a requested FIELD from Isearch TARGETS."
+  (interactive (list (collect/marked-targets)))
+  (let ((field (collect/read-copy-field field "History field: " '("query" "kind") 'query)))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (pcase field
+                 ('query (substring-no-properties (aref target 0)))
+                 ('kind (alist-get (aref target 1) consult--isearch-history-narrow))))
+             (collect/resolve-targets targets)))))
+
+(defvar-keymap search/history/actions-map
+  "o" #'search/history/open
+  "w" #'search/history/copy-entry)
+
+(collect/register-actions 'search/history 'search/history/actions-map
+                          #'search/history/open #'search/history/copy-entry)
+
+(defun search/history/rows (candidates source forward)
+  "Convert native Consult history CANDIDATES into exact query rows from SOURCE."
+  (mapcar (lambda (candidate)
+            (let ((kind (consult--tofu-get candidate))
+                  (query (substring candidate 0 -1)))
+              (cons (format "%s  [%s]" query (alist-get kind consult--isearch-history-narrow))
+                    (vector query kind source forward))))
+          candidates))
+
+(defun search/history/collect (source forward)
+  "Collect typed Consult query rows from the original SOURCE buffer."
+  (let* ((build (lambda ()
+                  (search/history/rows (consult--isearch-history-candidates) source forward)))
+         (rows (search/history/rows (completion/current-candidates) source forward)))
+    (completion/show-snapshot 'search/history #'search/history/open build rows)))
 
 (require 'compile)
 (require 'grep)
@@ -3728,43 +5391,25 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
 (defvar consult-async-split-style)
 (defvar ivy-case-fold-search-default)
 (defvar ivy-exit nil)
-(defvar my/completion-stack)
+(defvar completion/stack)
 
-(defconst my/search-line-default-args
+(defconst picker/line/default-args
   '("--case=insensitive" "--origin=point")
   "Default saved arguments for current-buffer line search.")
 
-(defconst my/search-lines-default-args
+(defconst picker/line/multi-buffer/default-args
   '("--case=insensitive" "--scope=all")
   "Default saved arguments for multi-buffer line search.")
 
-(defconst my/search-buffer-default-args
-  '("--case=insensitive" "--scope=all")
-  "Default saved arguments for buffer selection.")
-
-(defconst my/search-ripgrep-default-args
+(defconst search/rg/default-args
   '("--root=project" "--hidden" "--no-ignore" "--case=insensitive"
     "--matching=regexp" "--context=0")
   "Default saved arguments for ripgrep search.")
 
-(defconst my/search-rg-base-arguments
+(defconst search/rg/base-arguments
   '("rg" "--json" "--line-buffered" "--color=never" "--no-heading"
     "--with-filename" "--line-number" "--max-columns=1000")
   "Arguments common to every repository-owned ripgrep process.")
-
-(defvar my/consult-live-buffer-source
-  `(:name "Buffer"
-    :narrow ?b
-    :category buffer
-    :history buffer-name-history
-    :default t
-    :items
-    ,(lambda ()
-       (mapcar (lambda (buffer)
-                 (cons (buffer-name buffer) buffer))
-               (buffer-list)))
-    :action ,#'switch-to-buffer)
-  "Consult source containing only currently live buffers.")
 
 (cl-defstruct (search/rg/candidate
                (:constructor search/rg/candidate/create)
@@ -3800,13 +5445,220 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
   visited
   export-buffer)
 
-(defvar my/search-active-rg-session nil
+(defvar search/rg/active-session nil
   "Active repository-owned Ivy ripgrep session, or nil.")
 
-(defvar-keymap my/search-rg-map
+(defvar-keymap search/rg/map
   :doc "Keymap added to the repository-owned Ivy ripgrep reader."
-  "C-q" #'search/rg/session/export-to-grep
+  "C-q" #'completion/collect
   "C-c C-o" #'search/rg/session/export-to-grep)
+
+(defun search/source-location (position)
+  "Return the file or buffer and physical line/column of live POSITION."
+  (unless (and (markerp position) (marker-buffer position))
+    (user-error "The original search source is gone"))
+  (with-current-buffer (marker-buffer position)
+    (save-excursion
+      (save-restriction
+        (widen)
+        (goto-char position)
+        (format "%s:%d:%d" (or buffer-file-name (buffer-name))
+                (line-number-at-pos nil t) (1+ (current-column)))))))
+
+(defun search/open-result (targets)
+  "Open the exact source location carried by each TARGETS row."
+  (interactive (user-error "Select a search result first"))
+  (dolist (result (collect/resolve-targets targets))
+    (let ((position (aref result 0)))
+      (cond
+       ((search/rg/candidate/instance-p position)
+        (find-file (file/require-existing (search/rg/candidate/file position)))
+        (widen)
+        (goto-char (point-min))
+        (let* ((remaining (forward-line (1- (search/rg/candidate/line position))))
+               (target (+ (point) (1- (search/rg/candidate/column position)))))
+          (unless (and (zerop remaining) (<= target (line-end-position)))
+            (user-error "The recorded match position is gone. Refresh the list with g r"))
+          (goto-char target)))
+       ((and (markerp position) (marker-buffer position))
+        (switch-to-buffer (marker-buffer position))
+        (unless (<= (point-min) position (point-max))
+          (widen))
+        (goto-char position))
+       (t (user-error "The original search source is gone"))))))
+
+(defun search/copy-identifier (&optional targets field)
+  "Copy FIELD of selected search results, or the location at point."
+  (interactive (list (collect/marked-targets 'search/source)))
+  (let ((field (collect/read-copy-field field "Search field: " '("location" "text") 'location)))
+    (collect/copy-strings
+     (mapcar
+      (lambda (result)
+        (let* ((position (aref result 0))
+               (location
+                (if (search/rg/candidate/instance-p position)
+                    (let ((path (file/resolve-copy-path (search/rg/candidate/file position))))
+                      (format "%s:%d:%d" path (search/rg/candidate/line position)
+                              (search/rg/candidate/column position)))
+                  (search/source-location position))))
+          (pcase field
+            ('location location)
+            ('text (aref result 1)))))
+      (collect/resolve-targets (or targets (list (vector (point-marker) nil))))))))
+
+(defvar-keymap search/result-actions-map
+  "o" #'search/open-result
+  "w" #'search/copy-identifier)
+
+(collect/register-actions 'search/source 'search/result-actions-map
+                          #'search/open-result #'search/copy-identifier)
+
+(defun search/marker-row (position text)
+  "Return a typed search row for live POSITION and TEXT."
+  (cons (format "%s  %s" (search/source-location position) text)
+        (vector position text)))
+
+(defun search/swiper/rows (candidates source)
+  "Convert Swiper CANDIDATES to typed rows.
+SOURCE is the single buffer for integer positions, or nil for swiper-all."
+  (delq nil
+        (mapcar
+         (lambda (candidate)
+           (if source
+               (when (and (buffer-live-p source) (integerp candidate))
+                 (with-current-buffer source
+                   (save-excursion
+                     (goto-char candidate)
+                     (search/marker-row
+                      (copy-marker candidate)
+                      (or (ignore-errors (swiper--isearch-candidate-string candidate))
+                          (buffer-substring-no-properties
+                           (line-beginning-position) (line-end-position)))))))
+             (when (and (stringp candidate) (not (string-empty-p candidate)))
+               (when-let* ((name (get-text-property 0 'buffer candidate))
+                           (buffer (get-buffer name))
+                           (position (get-text-property 0 'point candidate)))
+                 (search/marker-row (set-marker (make-marker) position buffer)
+                                    (substring-no-properties candidate))))))
+         candidates)))
+
+(defun search/swiper/candidates ()
+  "Return typed source rows ahead of Embark's generic Ivy collector."
+  (when (and (minibufferp)
+             (memq 'ivy--queue-exhibit post-command-hook)
+             (memq (ivy-state-caller ivy-last) '(swiper-isearch swiper-all)))
+    (let* ((source (when (eq (ivy-state-caller ivy-last) 'swiper-isearch)
+                     (ivy-state-buffer ivy-last)))
+           (rows (search/swiper/rows ivy--old-cands source)))
+      (cons 'search/source
+            (mapcar (lambda (row)
+                      (propertize (car row) 'my/project-identity (cdr row)))
+                    rows)))))
+
+(defun search/swiper/collect ()
+  "Collect exact Swiper positions while preserving Ivy Occur."
+  (interactive)
+  (let* ((state (copy-ivy-state ivy-last))
+         (source (when (eq (ivy-state-caller state) 'swiper-isearch)
+                   (ivy-state-buffer state)))
+         (input ivy-text)
+         (regex ivy-regex)
+         (fold (ivy--case-fold-p input))
+         (opoint (and source swiper--opoint))
+         (rows
+          (mapcar (lambda (candidate)
+                    (cons (substring-no-properties candidate)
+                          (get-text-property 0 'my/project-identity candidate)))
+                  (cdr (search/swiper/candidates))))
+         (build
+          (lambda ()
+            (let ((ivy-last state)
+                  (ivy-text input)
+                  (ivy-regex regex)
+                  (ivy-case-fold-search fold)
+                  (ivy--old-re nil)
+                  (ivy--old-cands nil)
+                  (ivy--index 0))
+              (search/swiper/rows
+               (if source
+                   (when (buffer-live-p source)
+                     (with-current-buffer source
+                       (let ((swiper--opoint opoint))
+                         (swiper--isearch-function input))))
+                 (swiper-all-function input))
+               source)))))
+    (completion/show-snapshot 'search/source #'search/open-result build rows)))
+
+(defun search/consult/line-rows (candidates)
+  "Convert Consult CANDIDATES to typed source rows."
+  (delq nil
+        (mapcar
+         (lambda (candidate)
+           (let ((position (car (consult--get-location candidate))))
+             (when (and (markerp position) (marker-buffer position))
+               (search/marker-row (copy-marker position)
+                                  (substring-no-properties (consult--tofu-strip candidate))))))
+         candidates)))
+
+(defun search/consult/collect-lines (source buffers top)
+  "Collect Consult lines from SOURCE or captured multi-buffer scope BUFFERS."
+  (let* ((input (minibuffer-contents-no-properties))
+         (fold completion-ignore-case)
+         (build
+          (lambda ()
+            (let ((completion-ignore-case fold)
+                  (case-fold-search fold))
+              (search/consult/line-rows
+               (if source
+                   (when (buffer-live-p source)
+                     (with-current-buffer source
+                       (let ((candidates (ignore-error user-error
+                                           (consult--line-candidates top (line-number-at-pos)))))
+                         (consult--completion-filter input candidates 'consult-location nil))))
+                 (let (matches)
+                   (consult--line-multi-candidates
+                    (seq-filter #'buffer-live-p buffers) input
+                    (lambda (results) (setq matches results)))
+                   matches)))))))
+    (completion/show-snapshot 'search/source #'search/open-result build
+                              (search/consult/line-rows (completion/current-candidates)))))
+
+(defun search/imenu/collect (source ivy)
+  "Collect actual Imenu source positions in SOURCE from native or IVY candidates."
+  (let* ((input (minibuffer-contents-no-properties))
+         (convert
+          (lambda (items labels)
+            (delq nil
+                  (mapcar
+                   (lambda (label)
+                     (let* ((item (cdr (assoc label items)))
+                            (position (if (consp item) (car item) item))
+                            (marker
+                             (cond
+                              ((and (markerp position) (marker-buffer position))
+                               (copy-marker position))
+                              ((integerp position) (set-marker (make-marker) position source))
+                              ((overlayp position)
+                               (set-marker (make-marker) (overlay-start position)
+                                           (overlay-buffer position))))))
+                       (when marker (search/marker-row marker label))))
+                   labels))))
+         (items
+          (lambda ()
+            (when (buffer-live-p source)
+              (with-current-buffer source
+                (if ivy
+                    (mapcar (lambda (entry) (cons (car entry) (cddr entry)))
+                            (counsel--imenu-candidates))
+                  (let ((items (consult-imenu--items)))
+                    (consult-imenu--deduplicate items)
+                    items))))))
+         (build (lambda ()
+                  (let ((items (funcall items)))
+                    (funcall convert items (all-completions input (mapcar #'car items)))))))
+    (completion/show-snapshot
+     'search/source #'search/open-result build
+     (funcall convert (funcall items) (completion/current-candidates)))))
 
 (defun search/option-value (name args &optional default)
   "Return saved transient value for NAME in ARGS, or DEFAULT."
@@ -3833,26 +5685,6 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
               project)
          (project-root project)
        default-directory))))
-
-(defun picker/buffer/project/candidates ()
-  "Return public project buffers and files as a completion alist."
-  (let* ((project (project-current t))
-         (root (file-name-as-directory (project-root project)))
-         (buffers (project-buffers project))
-         result)
-    (dolist (buffer buffers)
-      (push (cons (format "%s (buffer)" (buffer-name buffer)) buffer) result))
-    (dolist (file (project-files project))
-      (let ((absolute (if (file-name-absolute-p file)
-                          file
-                        (expand-file-name file root))))
-        (unless (seq-some (lambda (buffer)
-                            (let ((buffer-file (buffer-file-name buffer)))
-                              (and buffer-file
-                                   (string-equal buffer-file absolute))))
-                          buffers)
-          (push (cons (file-relative-name absolute root) absolute) result))))
-    (nreverse result)))
 
 (defun search/call-with-abort-restoration (function)
   "Run FUNCTION and restore the origin when its preview is cancelled."
@@ -3890,17 +5722,21 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
                (string-equal (search/option-value "--origin=" args "point")
                              "top"))
               (start (and consult-line-start-from-top (point-min))))
-         (if (eq my/completion-stack 'ivy-counsel)
+         (if (eq completion/stack 'ivy-counsel)
              (progn
                (when start
                  (goto-char start))
                (swiper-isearch))
-           (consult-line nil start)))))))
+           (let* ((source (current-buffer))
+                  (completion/collect-source
+                   (lambda () (search/consult/collect-lines source nil start))))
+             (consult-line nil start))))))))
 
 (defun picker/line/consult/read (buffers args)
   "Search BUFFERS through Consult using stack-neutral ARGS."
   (let ((case-fold-search (search/case-fold-p args))
-        (completion-ignore-case (search/case-fold-p args)))
+        (completion-ignore-case (search/case-fold-p args))
+        (completion/collect-source (lambda () (search/consult/collect-lines nil buffers nil))))
     (consult-line-multi `(:sort alpha-current :filter nil :buffer-list ,buffers))))
 
 (defun picker/line/multi-buffer/list ()
@@ -3912,81 +5748,24 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
        (if (string-equal (search/option-value "--scope=" args "all")
                          "project")
            (let ((buffers (project-buffers (project-current t))))
-             (if (eq my/completion-stack 'ivy-counsel)
+             (if (eq completion/stack 'ivy-counsel)
                  (completion/call-with-native
                   #'picker/line/consult/read buffers args)
                (picker/line/consult/read buffers args)))
          (let ((case-fold-search (search/case-fold-p args))
                (completion-ignore-case (search/case-fold-p args))
                (ivy-case-fold-search-default (search/ivy/case-fold-setting args)))
-           (if (eq my/completion-stack 'ivy-counsel)
+           (if (eq completion/stack 'ivy-counsel)
                (swiper-all)
-             (consult-line-multi t))))))))
-
-(defun picker/buffer/project/list ()
-  "Select a live project buffer or project file through completion."
-  (let* ((candidates (picker/buffer/project/candidates))
-         (display (completing-read "Project buffer: " candidates nil t))
-         (selected (cdr (assoc-string display candidates completion-ignore-case))))
-    (if (bufferp selected)
-        (switch-to-buffer selected)
-      (find-file selected))))
-
-(defun picker/buffer/list ()
-  "Select a buffer with the applied completion stack and saved scope."
-  (interactive)
-  (let* ((args (transient-args 'picker/buffer/menu))
-         (completion-ignore-case (search/case-fold-p args))
-         (ivy-case-fold-search-default (search/ivy/case-fold-setting args)))
-    (if (string-equal (search/option-value "--scope=" args "all") "project")
-        (if (eq my/completion-stack 'ivy-counsel)
-            (picker/buffer/project/list)
-          (consult-project-buffer))
-      (picker/buffer/open/list))))
-
-(defun picker/buffer/context/list ()
-  "Select an open buffer in the current project or current directory."
-  (interactive)
-  (let* ((container (project/context/resolve t))
-         (project (unless container (project-current)))
-         (directory (expand-file-name default-directory))
-         (buffers
-          (cond
-           (container
-            (let ((notes (ignore-error user-error (project/notes/require-directory container))))
-              (seq-filter
-               (lambda (buffer)
-                 (let ((path (or (buffer-file-name buffer)
-                                 (buffer-local-value 'default-directory buffer))))
-                   (and path (not (file-remote-p path))
-                        (or (file-in-directory-p path container)
-                            (and notes (file-in-directory-p path notes))
-                            (member path (list container notes))))))
-               (buffer-list))))
-           (project (project-buffers project))
-           (t (seq-filter
-               (lambda (buffer)
-                 (equal directory
-                        (expand-file-name
-                         (buffer-local-value 'default-directory buffer))))
-               (buffer-list)))))
-         (selected
-          (completing-read
-           (if (or container project) "Project buffer: " "Directory buffer: ")
-           (mapcar #'buffer-name buffers)
-           nil t)))
-    (switch-to-buffer selected)))
-
-(defun picker/buffer/open/list ()
-  "Select an open buffer using the active completion stack."
-  (interactive)
-  (if (eq my/completion-stack 'ivy-counsel)
-      (search/call-with-abort-restoration #'counsel-switch-buffer)
-    (consult-buffer)))
+             (require 'consult)
+             (let* ((buffers (consult--buffer-query :sort 'alpha-current))
+                    (completion/collect-source
+                     (lambda () (search/consult/collect-lines nil buffers nil))))
+               (consult-line-multi t)))))))))
 
 (defun search/rg/build-json-argv (args query)
   "Translate recognized ARGS and QUERY into one argv-only rg command."
-  (let ((result (copy-sequence my/search-rg-base-arguments))
+  (let ((result (copy-sequence search/rg/base-arguments))
         (case (search/option-value "--case=" args "insensitive"))
         (matching (search/option-value "--matching=" args "regexp"))
         (glob (search/option-value "--glob=" args))
@@ -4052,10 +5831,97 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
                     nil)))
     result))
 
+(defun search/rg/rows (candidates)
+  "Make typed source rows for parsed ripgrep CANDIDATES."
+  (mapcar (lambda (candidate)
+            (let ((text (search/rg/candidate/text candidate)))
+              (cons (format "%s:%d:%d  %s"
+                            (search/rg/candidate/file candidate)
+                            (search/rg/candidate/line candidate)
+                            (search/rg/candidate/column candidate)
+                            text)
+                    (vector candidate text))))
+          candidates))
+
+(defun search/rg/consult/collect (root)
+  "Collect original Consult grep results at their exact paths below ROOT."
+  (let* ((input (minibuffer-contents-no-properties))
+         (command (funcall (consult--ripgrep-make-builder nil) input))
+         (argv (car command))
+         (highlight (cdr command))
+         (placement consult-point-placement)
+         (rows
+          (search/rg/rows
+           (delq
+            nil
+            (mapcar
+             (lambda (candidate)
+               (when-let* ((file (get-text-property 0 'consult--prefix-group candidate))
+                           (file-end (length file))
+                           (line-end (next-single-property-change (1+ file-end) 'face candidate)))
+                 (search/rg/candidate/create
+                  :file (picker/file/expand-candidate file root)
+                  :line (string-to-number (substring candidate (1+ file-end) line-end))
+                  :column (1+ (or (car (consult--point-placement
+                                        candidate (1+ line-end) 'consult-grep-context))
+                                  0))
+                  :text (substring-no-properties candidate (1+ line-end)))))
+             (completion/current-candidates)))))
+         (build
+          (lambda ()
+            (when argv
+              (let ((default-directory root)
+                    (consult-point-placement placement))
+                (with-temp-buffer
+                  (unless (memq (apply #'process-file (car argv) nil t nil (cdr argv)) '(0 1))
+                    (user-error "Ripgrep failed below %s" root))
+                  (search/rg/rows
+                   (delq
+                    nil
+                    (mapcar
+                     (lambda (record)
+                       (when (string-match consult--grep-match-regexp record)
+                         (let* ((file (match-string 1 record))
+                                (line (string-to-number (match-string 2 record)))
+                                (text (substring record (match-end 0)))
+                                (marked (if highlight (funcall highlight (copy-sequence text)) text)))
+                           (search/rg/candidate/create
+                            :file (picker/file/expand-candidate file root)
+                            :line line
+                            :column (1+ (car (consult--point-placement marked 0)))
+                            :text text))))
+                     (split-string (buffer-string) "\n" t))))))))))
+    (completion/show-snapshot 'search/source #'search/open-result build rows)))
+
+(defun search/rg/session/collect (session)
+  "Collect exact rg SESSION results and rerun the same query on refresh."
+  (let* ((root (search/rg/session/root session))
+         (args (search/rg/session/args session))
+         (input (minibuffer-contents-no-properties))
+         (rows (search/rg/rows (search/rg/session/candidates session)))
+         (build
+          (lambda ()
+            (let* ((session (search/rg/session/create :root root :args args
+                                                      :generation 0 :active t))
+                   (search/rg/active-session session))
+              (unwind-protect
+                  (progn
+                    (search/rg/session/update-query session input)
+                    (when-let* ((process (search/rg/session/process session)))
+                      (while (process-live-p process)
+                        (accept-process-output process))
+                      (accept-process-output process)
+                      (unless (memq (process-exit-status process) '(0 1))
+                        (user-error "Ripgrep failed below %s" root)))
+                    (search/rg/rows (search/rg/session/candidates session)))
+                (search/rg/session/close session))))))
+    (completion/show-snapshot 'search/source #'search/open-result build rows)))
+
 (defun search/rg/read-with-consult (root initial args)
   "Run Consult ripgrep below ROOT with INITIAL and translated ARGS."
   (let ((default-directory root)
         (consult-async-split-style nil)
+        (completion/collect-source (lambda () (search/rg/consult/collect root)))
         (consult-ripgrep-args
          (search/rg/build-consult-args args initial)))
     (let ((match (consult-ripgrep root initial)))
@@ -4067,7 +5933,7 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
   "Return non-nil when SESSION still owns GENERATION."
   (and (search/rg/session/active session)
        (not (search/rg/session/stopping session))
-       (eq session my/search-active-rg-session)
+       (eq session search/rg/active-session)
        (= generation (search/rg/session/generation session))))
 
 (defun search/rg/session/stop-process (session)
@@ -4088,8 +5954,8 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
         (search/rg/session/generation session)
         (1+ (search/rg/session/generation session)))
   (search/rg/session/stop-process session)
-  (when (eq session my/search-active-rg-session)
-    (setq my/search-active-rg-session nil)))
+  (when (eq session search/rg/active-session)
+    (setq search/rg/active-session nil)))
 
 (defun search/rg/session/restore-origin (session)
   "Restore SESSION's point and window start after a cancelled preview."
@@ -4303,7 +6169,7 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
 (defun search/rg/session/export-to-grep ()
   "Exit Ivy and export current repository-owned ripgrep candidates."
   (interactive)
-  (let ((session my/search-active-rg-session))
+  (let ((session search/rg/active-session))
     (unless (and session (search/rg/session/active session))
       (user-error "No repository-owned ripgrep search is active"))
     (unless (search/rg/session/candidates session)
@@ -4328,7 +6194,8 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
            :origin-window (selected-window)
            :origin-window-start (window-start)
            :active t))
-         (my/search-active-rg-session session))
+         (search/rg/active-session session)
+         (completion/collect-source (lambda () (search/rg/session/collect session))))
     (unwind-protect
         (progn
           (minibuffer-with-setup-hook
@@ -4342,7 +6209,7 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
              :dynamic-collection t
              :require-match t
              :initial-input initial
-             :keymap my/search-rg-map
+             :keymap search/rg/map
              :sort nil
              :matcher (lambda (_regexp candidates) candidates)
              :update-fn 'auto
@@ -4376,10 +6243,10 @@ reader.  The native Consult route receives the same initial prompt text."
                  default-directory)
                 ((project/context/resolve t) (worktree/require-current))
                 (t (search/rg/resolve-configured-root args)))))
-    (if (or (eq my/completion-stack 'native-consult)
+    (if (or (eq completion/stack 'native-consult)
             (file-remote-p root))
         (let ((function #'search/rg/read-with-consult))
-          (if (eq my/completion-stack 'ivy-counsel)
+          (if (eq completion/stack 'ivy-counsel)
               (completion/call-with-native function root initial args)
             (funcall function root initial args)))
       (search/rg/read-with-ivy root initial args))))
@@ -4397,7 +6264,7 @@ reader.  The native Consult route receives the same initial prompt text."
 
 (transient-define-prefix picker/line/menu ()
   "Configure current-buffer line search for either completion stack."
-  :value my/search-line-default-args
+  :value picker/line/default-args
   :remember-value '(export save)
   [["Matching"
     ("c" "Case" "--case="
@@ -4411,7 +6278,7 @@ reader.  The native Consult route receives the same initial prompt text."
 
 (transient-define-prefix picker/line/multi-buffer/menu ()
   "Configure multi-buffer line search for either completion stack."
-  :value my/search-lines-default-args
+  :value picker/line/multi-buffer/default-args
   :remember-value '(export save)
   [["Matching"
     ("c" "Case" "--case="
@@ -4423,23 +6290,9 @@ reader.  The native Consult route receives the same initial prompt text."
    ["Actions"
     ("RET" "Search lines" picker/line/multi-buffer/list)]])
 
-(transient-define-prefix picker/buffer/menu ()
-  "Configure buffer selection for either completion stack."
-  :value my/search-buffer-default-args
-  :remember-value '(export save)
-  [["Matching"
-    ("c" "Case" "--case="
-     :choices '("insensitive" "sensitive")
-     :always-read t)
-    ("s" "Scope" "--scope="
-     :choices '("all" "project")
-     :always-read t)]
-   ["Actions"
-    ("RET" "Select buffer" picker/buffer/list)]])
-
 (transient-define-prefix search/rg/menu ()
   "Configure ripgrep search for either completion stack."
-  :value my/search-ripgrep-default-args
+  :value search/rg/default-args
   :remember-value '(export save)
   [["Scope"
     ("r" "Root" "--root="
@@ -4475,22 +6328,186 @@ reader.  The native Consult route receives the same initial prompt text."
   (message "Search highlighting %s"
            (if evil-ex-search-persistent-highlight "enabled" "disabled")))
 
+;; SECTION: Marks and jumps
+
+(defun mark/require-position (target)
+  "Return the original position for a still-current Evil mark TARGET."
+  (let ((character (aref target 0))
+        (position (aref target 1))
+        (source (aref target 2)))
+    (unless (and (buffer-live-p source)
+                 (marker-buffer position)
+                 (with-current-buffer source
+                   (equal position (evil-get-marker character t))))
+      (user-error "The selected mark changed. Refresh the list with g r"))
+    position))
+
+(defun mark/open (targets)
+  "Visit the exact existing marks in TARGETS."
+  (interactive (list (picker/evil-location/current-target)))
+  (search/open-result
+   (mapcar (lambda (target) (vector (mark/require-position target)))
+           (collect/resolve-targets targets))))
+
+(defun mark/copy-identifier (&optional targets field)
+  "Copy the selected Evil mark characters or their source FIELD."
+  (interactive (list (picker/evil-location/current-target)))
+  (let ((field (collect/read-copy-field field "Mark field: " '("name" "location") 'name)))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (let ((position (mark/require-position target)))
+                 (pcase field
+                   ('name (char-to-string (aref target 0)))
+                   ('location (search/source-location position)))))
+             (collect/resolve-targets targets)))))
+
+(defvar-keymap mark/actions-map
+  "o" #'mark/open
+  "w" #'mark/copy-identifier)
+
+(collect/register-actions 'evil/mark 'mark/actions-map
+                          #'mark/open #'mark/copy-identifier)
+
+(defun jumplist/open (targets)
+  "Visit the native file and character positions in jump TARGETS."
+  (interactive (list (picker/evil-location/current-target)))
+  (dolist (jump (collect/resolve-targets targets))
+    (find-file (file/require-existing (aref jump 0)))
+    (unless (<= (point-min) (aref jump 1) (point-max))
+      (widen))
+    (goto-char (aref jump 1))))
+
+(defun jumplist/copy-identifier (&optional targets field)
+  "Copy the native jump location or an available FIELD from TARGETS."
+  (interactive (list (picker/evil-location/current-target)))
+  (let ((field (collect/read-copy-field field "Jump field: "
+                                        '("location" "file" "position") 'location)))
+    (collect/copy-strings
+     (mapcar (lambda (jump)
+               (let ((file (file/resolve-copy-path (aref jump 0)))
+                     (position (aref jump 1)))
+                 (pcase field
+                   ('location (format "%s:%d" file position))
+                   ('file file)
+                   ('position (number-to-string position)))))
+             (collect/resolve-targets targets)))))
+
+(defvar-keymap jumplist/actions-map
+  "o" #'jumplist/open
+  "w" #'jumplist/copy-identifier)
+
+(collect/register-actions 'evil/jump 'jumplist/actions-map
+                          #'jumplist/open #'jumplist/copy-identifier)
+
+(defun picker/jumplist/rows (jumps)
+  "Build exact file and character rows in native JUMPS order."
+  (cl-loop for (position file) in jumps
+           for index from 1
+           collect (cons (format "%d  %s:%d" index file position) (vector file position))))
+
+(defvar-local picker/evil-location/source nil
+  "Category, default action, rerun builder and rows of this native view.")
+
+(defun picker/evil-location/current-target ()
+  "Read the exact native view row at point or the marked Collect rows."
+  (cond
+   (picker/evil-location/source
+    (let ((entry (tabulated-list-get-entry)))
+      (unless entry
+        (user-error "No row at point"))
+      (if (eq (car picker/evil-location/source) 'evil/jump)
+          (vector (car (aref entry 2)) (string-to-number (aref entry 1)))
+        (let ((character (string-to-char (aref entry 0))))
+          (or (cdr (seq-find (lambda (row) (eq (aref (cdr row) 0) character))
+                             (nth 3 picker/evil-location/source)))
+              (user-error "No mark at point"))))))
+   ((memq (bound-and-true-p embark--type) '(evil/mark evil/jump))
+    (collect/marked-targets))
+   (t (user-error "Open the Evil marks or jumps view first"))))
+
+(defun picker/evil-location/collect ()
+  "Collect exact rows from the original Evil marks or jumps view."
+  (interactive)
+  (pcase-let ((`(,category ,open ,build ,rows) picker/evil-location/source))
+    (collect/show category open build rows)))
+
+(defvar-keymap picker/mark/view-map
+  "C-q" #'picker/evil-location/collect
+  "C-c w" #'mark/copy-identifier)
+
+(defvar-keymap picker/jumplist/view-map
+  "C-q" #'picker/evil-location/collect
+  "C-c w" #'jumplist/copy-identifier)
+
+(evil-define-key* '(motion normal visual) picker/mark/view-map
+  (kbd "C-q") #'picker/evil-location/collect
+  (kbd "C-c w") #'mark/copy-identifier)
+
+(evil-define-key* '(motion normal visual) picker/jumplist/view-map
+  (kbd "C-q") #'picker/evil-location/collect
+  (kbd "C-c w") #'jumplist/copy-identifier)
+
 (defun picker/mark/list ()
   "Show Evil marks in the native marks view."
   (interactive)
-  (call-interactively #'evil-show-marks))
+  (let* ((source (current-buffer))
+         (build
+          (lambda ()
+            (when (buffer-live-p source)
+              (with-current-buffer source
+                (let ((marks (append
+                              (seq-remove (lambda (mark) (evil-global-marker-p (car mark)))
+                                          evil-markers-alist)
+                              (seq-filter (lambda (mark) (evil-global-marker-p (car mark)))
+                                          (default-value 'evil-markers-alist)))))
+                  (cl-loop for (character . marker) in (seq-sort-by #'car #'< marks)
+                           when (and (markerp marker) (marker-buffer marker))
+                           collect (cons (format "%c  %s" character
+                                                 (search/source-location marker))
+                                         (vector character (copy-marker marker
+                                                                         (marker-insertion-type marker))
+                                                 source))))))))
+         (rows (funcall build)))
+    (call-interactively #'evil-show-marks)
+    (with-current-buffer "*evil-marks*"
+      (setq-local picker/evil-location/source (list 'evil/mark #'mark/open build rows))
+      (use-local-map (make-composed-keymap picker/mark/view-map (current-local-map))))))
 
 (defun picker/jumplist/list ()
   "Show Evil jumps in the native jumps view."
   (interactive)
-  (call-interactively #'evil-show-jumps))
+  (let* ((window (selected-window))
+         (build (lambda ()
+                  (when (window-live-p window)
+                    (with-selected-window window
+                      (let (evil-jumps-history)
+                        (picker/jumplist/rows (evil--jumps-savehist-sync))))))))
+    (call-interactively #'evil-show-jumps)
+    (with-current-buffer "*evil-jumps*"
+      (setq-local picker/evil-location/source
+                  (list 'evil/jump #'jumplist/open build (picker/jumplist/rows evil-jumps-history)))
+      (use-local-map (make-composed-keymap picker/jumplist/view-map (current-local-map))))))
 
-;;; Code, Git and diagnostics
+;; SECTION: Git
+;; In addition to git/status, the Git map binds diff-hl-show-hunk (g p),
+;; diff-hl-stage-current-hunk (g s), diff-hl-revert-hunk (g r),
+;; diff-hl-mode (g h), global-diff-hl-mode (g H), diff-hl-previous-hunk ([h),
+;; and diff-hl-next-hunk (]h). Review owns g a.
+;; Magit also exposes difftastic-magit-diff, difftastic-magit-show, and
+;; difftastic-magit-diff-buffer-file when Difftastic is installed.
+
+(defun git/status ()
+  "Open Magit for this tab's checkout, preserving ordinary Magit prompting elsewhere."
+  (interactive)
+  (if (project/context/resolve t)
+      (magit-status (worktree/require-current))
+    (call-interactively #'magit-status)))
 
 (use-package magit
   :ensure t
   :commands (magit-status magit-status-setup-buffer)
   :init
+  (setq magit-tramp-pipe-stty-settings 'pty)
   (add-hook 'git-commit-setup-hook #'git-commit-setup-flyspell))
 
 (defun git/hunk/revert-from-preview ()
@@ -4504,6 +6521,7 @@ reader.  The native Consult route receives the same initial prompt text."
   (config/package/install-pinned
    'diff-hl '(:url "https://github.com/dgutov/diff-hl.git")
    "3d9552c575fd14ac98ac97bf3c19cdef39f79305")
+  :commands (diff-hl-stage-current-hunk diff-hl-revert-hunk)
   :defer 1
   :init
   (setq diff-hl-show-staged-changes nil
@@ -4521,23 +6539,42 @@ reader.  The native Consult route receives the same initial prompt text."
     (kbd "]h") #'diff-hl-next-hunk)
   (keymap-set diff-hl-show-hunk-map "r" #'git/hunk/revert-from-preview))
 
-(when (executable-find "difft")
-  (use-package difftastic-bindings
-    :preface
-    (config/package/install-pinned
-     'difftastic '(:url "https://github.com/pkryger/difftastic.el.git")
-     "f94076985ba46bf629abc9615c9b1fefcc3390ef")
-    :config
-    (setq difftastic-bindings-alist
-          '((((prefixes . ((magit-diff (-1 -1) magit-diff))))
-             . (("M-d" difftastic-magit-diff "Difftastic diff (dwim)")
-                ("M-c" difftastic-magit-show "Difftastic show")))
-            (((prefixes . ((magit-blame "b" magit-blame)))
-              (keymaps . ((magit-blame-read-only-mode-map . magit-blame))))
-             . (("M-RET" difftastic-magit-show "Difftastic show")))
-            (((prefixes . ((magit-file-dispatch (0 1 -1) magit-files))))
-             . (("M-d" difftastic-magit-diff-buffer-file "Difftastic")))))
-    (difftastic-bindings-mode 1)))
+(use-package difftastic-bindings
+  :if (executable-find "difft")
+  :catch nil
+  :init
+  (config/package/install-pinned
+   'difftastic '(:url "https://github.com/pkryger/difftastic.el.git")
+   "f94076985ba46bf629abc9615c9b1fefcc3390ef")
+  :config
+  (setq difftastic-bindings-alist
+        '((((prefixes . ((magit-diff (-1 -1) magit-diff))))
+           . (("M-d" difftastic-magit-diff "Difftastic diff (dwim)")
+              ("M-c" difftastic-magit-show "Difftastic show")))
+          (((prefixes . ((magit-blame "b" magit-blame)))
+            (keymaps . ((magit-blame-read-only-mode-map . magit-blame))))
+           . (("M-RET" difftastic-magit-show "Difftastic show")))
+          (((prefixes . ((magit-file-dispatch (0 1 -1) magit-files))))
+           . (("M-d" difftastic-magit-diff-buffer-file "Difftastic")))))
+  (difftastic-bindings-mode 1))
+
+;; SECTION: Code
+;; Connect with eglot (c l). The remaining Eglot operations are eglot-format,
+;; eglot-rename, eglot-code-actions, eglot-inlay-hints-mode,
+;; eglot-find-declaration (also Evil gD), eglot-find-implementation (also gi),
+;; and eglot-find-typeDefinition. eldoc-doc-buffer uses c h and Evil K.
+;; Xref actions are xref-find-definitions (also Evil gd), xref-find-references,
+;; and xref-find-apropos.
+
+(defun code/call/incoming ()
+  "Show calls coming into the symbol at point."
+  (interactive)
+  (eglot-show-call-hierarchy 'incoming))
+
+(defun code/call/outgoing ()
+  "Show calls going out from the symbol at point."
+  (interactive)
+  (eglot-show-call-hierarchy 'base))
 
 (use-package eglot
   :commands (eglot
@@ -4549,27 +6586,21 @@ reader.  The native Consult route receives the same initial prompt text."
              eglot-inlay-hints-mode
              eglot-rename
              eglot-show-call-hierarchy)
-  :hook ((c-mode c-ts-mode c++-mode c++-ts-mode
-          rust-mode rust-ts-mode lua-mode lua-ts-mode
-          python-mode python-ts-mode js-mode js-ts-mode
-          typescript-mode typescript-ts-mode tsx-ts-mode
-          zig-mode nim-mode odin-mode)
-         . eglot-ensure)
   :config
-  ;; Install clangd, rust-analyzer, lua-language-server, ty,
-  ;; typescript-language-server, zls, nimlangserver, and ols outside Emacs.
-  ;; A TRAMP project requires its server executable on the remote host PATH.
-  ;; Emacs 31 already knows the contract servers for C, C++, Rust, Lua,
-  ;; JavaScript, TypeScript, Zig, and Odin.  Prefer ty for Python because
-  ;; Eglot manages one server per buffer.  Ruff can replace ty explicitly,
-  ;; but it is not started as a concurrent second server.
+  ;; Prefer ty for Python. Eglot resolves the selected server on the project host.
   (setf (alist-get '(python-mode python-ts-mode)
                    eglot-server-programs nil nil #'equal)
         '("ty" "server"))
   (add-to-list 'eglot-server-programs '(nim-mode . ("nimlangserver")))
 
-  ;; These aliases exist only in an active Eglot buffer.  The owned leader
-  ;; hierarchy is rebuilt separately in Phase 6.
+  ;; Keep file completion ahead of Eglot in managed buffers.
+  (add-hook 'eglot-managed-mode-hook
+            (lambda ()
+              (add-hook 'completion-at-point-functions
+                        #'completion/file-at-point -90 t)
+              (completion-preview-mode (if (eglot-managed-p) 1 -1))))
+
+  ;; These aliases exist in buffers managed by Eglot.
   (keymap-set eglot-mode-map "C-c e f" #'eglot-format)
   (keymap-set eglot-mode-map "C-c e a" #'eglot-code-actions)
   (keymap-set eglot-mode-map "C-c e r" #'eglot-rename)
@@ -4580,7 +6611,10 @@ reader.  The native Consult route receives the same initial prompt text."
   (keymap-set eglot-mode-map "C-c e i" #'eglot-inlay-hints-mode)
   (keymap-set eglot-mode-map "C-c e t" #'eglot-find-typeDefinition))
 
-(setq xref-search-program (if (executable-find "rg") 'ripgrep 'grep))
+;; SECTION: Diagnostics
+;; d p / [d flymake-goto-prev-error, d n / ]d flymake-goto-next-error,
+;; d f flymake-show-buffer-diagnostics, d l flymake-show-project-diagnostics,
+;; d D dape.
 
 ;; GUD remains the default debugger.  Invoke
 ;; `M-x dape', select `lldb-dap', and set `:program' to launch a local C,
@@ -4600,7 +6634,37 @@ reader.  The native Consult route receives the same initial prompt text."
              flymake-show-buffer-diagnostics
              flymake-show-project-diagnostics))
 
-;; languages
+;; SECTION: Language configuration
+;; Tree-sitter modes use [m and ]m for evil-backward-section-begin and
+;; evil-forward-section-begin, and [M and ]M for evil-backward-section-end
+;; and evil-forward-section-end.
+
+(use-package lisp-mode
+  :defer t
+  :init (setq-default lisp-indent-offset 2))
+
+(use-package cc-mode
+  :defer t
+  :init
+  (setq c-default-style "bsd" c-basic-offset 4)
+  (setq-default c-basic-offset 4))
+
+(use-package js
+  :defer t
+  :init (setq-default js-indent-level 2))
+
+(use-package css-mode
+  :defer t
+  :init (setq-default css-indent-offset 2))
+
+(use-package sgml-mode
+  :defer t
+  :init (setq-default sgml-basic-offset 2))
+
+(use-package python
+  :defer t
+  :init (setq-default python-indent-offset 4))
+
 (use-package nim-mode
   :ensure t
   :mode "\\.nim\\'")
@@ -4618,18 +6682,11 @@ reader.  The native Consult route receives the same initial prompt text."
   :ensure t
   :mode "\\.zig\\'")
 
-(defun git/status ()
-  "Open Magit for this tab's checkout, preserving ordinary Magit prompting elsewhere."
-  (interactive)
-  (if (project/context/resolve t)
-      (magit-status (worktree/require-current))
-    (call-interactively #'magit-status)))
-
-(defvar my/project-commands nil
+(defvar project/commands nil
   "Project-local alist of task labels and shell commands.
 Define at least `Compile' and `Test' in the project's .dir-locals.el.")
 
-(put 'my/project-commands 'safe-local-variable
+(put 'project/commands 'safe-local-variable
      (lambda (value)
        (and (listp value)
             (seq-every-p
@@ -4643,21 +6700,6 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
 
 ;; Install the pinned native grammars separately with
 ;; `emacs --batch -Q -l ~/.config/emacs/install-tree-sitter-grammars.el'.
-(require 'treesit)
-(setopt treesit-auto-install-grammar 'never
-        treesit-font-lock-level 4
-        treesit-enabled-modes
-        '(c-ts-mode
-          c++-ts-mode
-          rust-ts-mode
-          lua-ts-mode
-          python-ts-mode
-          js-ts-mode
-          typescript-ts-mode
-          tsx-ts-mode))
-(setopt which-func-modes t)
-(which-function-mode 1)
-
 (defun code/treesit/setup ()
   "Enable native folding and Evil motions in parser-backed buffers."
   (let ((parser-settings
@@ -4719,19 +6761,44 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
           (evil-local-set-key state (kbd "[M") #'evil-backward-section-end)
           (evil-local-set-key state (kbd "]M") #'evil-forward-section-end))))))
 
-(dolist (hook '(c-ts-mode-hook
-                c++-ts-mode-hook
-                rust-ts-mode-hook
-                lua-ts-mode-hook
-                python-ts-mode-hook
-                js-ts-mode-hook
-                typescript-ts-mode-hook
-                tsx-ts-mode-hook
-                markdown-ts-mode-hook
-                zig-mode-hook
-                nim-mode-hook
-                odin-mode-hook))
-  (add-hook hook #'code/treesit/setup))
+(use-package treesit
+  :config
+  (setopt treesit-auto-install-grammar 'never
+          treesit-font-lock-level 4
+          treesit-enabled-modes
+          '(c-ts-mode
+            c++-ts-mode
+            rust-ts-mode
+            lua-ts-mode
+            python-ts-mode
+            js-ts-mode
+            typescript-ts-mode
+            tsx-ts-mode))
+
+  (dolist (hook '(c-ts-mode-hook
+                  c++-ts-mode-hook
+                  rust-ts-mode-hook
+                  lua-ts-mode-hook
+                  python-ts-mode-hook
+                  js-ts-mode-hook
+                  typescript-ts-mode-hook
+                  tsx-ts-mode-hook
+                  markdown-ts-mode-hook
+                  zig-mode-hook
+                  nim-mode-hook
+                  odin-mode-hook))
+    (add-hook hook #'code/treesit/setup)))
+
+(use-package which-func
+  :config
+  (setopt which-func-modes t)
+  (which-function-mode 1))
+
+(use-package ispell
+  :defer t
+  :init
+  (setq ispell-program-name "aspell"
+        ispell-dictionary "english"))
 
 (use-package flyspell
   :hook ((prog-mode . flyspell-prog-mode)
@@ -4742,24 +6809,23 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
              flyspell-prog-text-faces))
 )
 
-(defun code/call/incoming ()
-  "Show calls coming into the symbol at point."
-  (interactive)
-  (eglot-show-call-hierarchy 'incoming))
-
-(defun code/call/outgoing ()
-  "Show calls going out from the symbol at point."
-  (interactive)
-  (eglot-show-call-hierarchy 'base))
-
-;;; Markdown
+;; SECTION: Markdown
+;; markdown-table-wrap-pretty-toggle uses o v. Markdown-local o RET,
+;; t b, and t B are indexed under Text delivery.
 
 (use-package markdown-mode
   :ensure t
   :mode ("README\\.md\\'" . gfm-mode)
+  :hook (markdown-mode . markdown/install-structural-bindings)
   :init
   (setq markdown-command "multimarkdown"
-        markdown-indent-on-enter 'indent-and-new-item))
+        markdown-indent-on-enter 'indent-and-new-item)
+  :config
+  (keymap-set markdown-mode-map "RET" #'markdown/return-classic)
+  (keymap-set markdown-mode-map "TAB" #'markdown/indent-item-or-tab)
+  (keymap-set markdown-mode-map "<tab>" #'markdown/indent-item-or-tab)
+  (keymap-set markdown-mode-map "S-TAB" #'markdown/promote-item-or-tab)
+  (keymap-set markdown-mode-map "<backtab>" #'markdown/promote-item-or-tab))
 
 (use-package markdown-table-wrap-pretty
   :preface
@@ -4818,13 +6884,6 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
     (markdown-promote))
    (t
     (indent-for-tab-command))))
-
-(with-eval-after-load 'markdown-mode
-  (keymap-set markdown-mode-map "RET" #'markdown/return-classic)
-  (keymap-set markdown-mode-map "TAB" #'markdown/indent-item-or-tab)
-  (keymap-set markdown-mode-map "<tab>" #'markdown/indent-item-or-tab)
-  (keymap-set markdown-mode-map "S-TAB" #'markdown/promote-item-or-tab)
-  (keymap-set markdown-mode-map "<backtab>" #'markdown/promote-item-or-tab))
 
 (defun markdown/return-treesit ()
   "Promote a nested empty item or insert a matching Markdown sibling."
@@ -4893,7 +6952,10 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
                             (= (match-end 0) end)))))
           (insert "[ ] "))))))
 
-(with-eval-after-load 'markdown-ts-mode
+(use-package markdown-ts-mode
+  :commands markdown-ts-mode
+  :hook (markdown-ts-mode . markdown/install-structural-bindings)
+  :config
   (keymap-set markdown-ts-mode-map "RET" #'markdown/return-treesit)
   (keymap-set markdown-ts-mode-map "TAB" #'markdown/indent-item-or-tab)
   (keymap-set markdown-ts-mode-map "<tab>" #'markdown/indent-item-or-tab)
@@ -4920,12 +6982,18 @@ Define at least `Compile' and `Test' in the project's .dir-locals.el.")
    (t
     (user-error "Not in a Markdown buffer"))))
 
-(defconst my/markdown-nonparagraph-properties
+(defconst markdown/nonparagraph-properties
   '(markdown-blockquote markdown-hr
     markdown-yaml-metadata-begin markdown-yaml-metadata-end
     markdown-yaml-metadata-section markdown-metadata-key
     markdown-metadata-value markdown-metadata-markup)
   "Text properties identifying non-paragraph Markdown blocks.")
+
+(defun markdown/nonparagraph-block-p ()
+  "Return non-nil in a classic Markdown code block, HTML tag, or reference definition."
+  (or (markdown-code-block-at-point-p)
+      (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
+      (markdown-line-is-reference-definition-p)))
 
 (defun markdown/paragraph/swap (up)
   "Swap the paragraph at point with its adjacent Markdown paragraph.
@@ -4949,15 +7017,13 @@ When UP is non-nil, swap with the preceding paragraph."
               adjacent-start (treesit-node-start adjacent)
               adjacent-end (treesit-node-end adjacent))))
      ((derived-mode-p 'markdown-mode)
-      (let (current-bounds adjacent-bounds current-heading adjacent-heading invalid)
+      (let (current-bounds adjacent-bounds current-heading adjacent-heading adjacent-candidate invalid)
         (save-excursion
-          (when (or (markdown-code-block-at-point-p)
-                    (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
-                    (markdown-line-is-reference-definition-p)
+          (when (or (markdown/nonparagraph-block-p)
                     (seq-some
                      (lambda (property)
                        (get-text-property (line-beginning-position) property))
-                     my/markdown-nonparagraph-properties))
+                     markdown/nonparagraph-properties))
             (user-error "Not in an ordinary Markdown paragraph"))
           (setq current-bounds (markdown-bounds-of-thing-at-point 'paragraph))
           (unless current-bounds
@@ -4982,13 +7048,11 @@ When UP is non-nil, swap with the preceding paragraph."
           (when (or (markdown-heading-at-point)
                     (markdown-list-item-at-point-p)
                     (markdown-table-at-point-p)
-                    (markdown-code-block-at-point-p)
-                    (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
-                    (markdown-line-is-reference-definition-p)
+                    (markdown/nonparagraph-block-p)
                     (seq-some
                      (lambda (property)
                        (get-text-property (line-beginning-position) property))
-                     my/markdown-nonparagraph-properties))
+                     markdown/nonparagraph-properties))
             (user-error "Not in an ordinary Markdown paragraph"))
           (setq current-heading
                 (when (markdown-back-to-heading-over-code-block nil t)
@@ -5012,7 +7076,7 @@ When UP is non-nil, swap with the preceding paragraph."
               (forward-line 1))
             (when (looking-at-p "[ \t]*$")
               (user-error "No adjacent Markdown paragraph")))
-          (setq adjacent-start (point)
+          (setq adjacent-candidate (point)
                 adjacent-bounds (markdown-bounds-of-thing-at-point 'paragraph))
           (unless adjacent-bounds
             (user-error "No adjacent Markdown paragraph"))
@@ -5031,33 +7095,17 @@ When UP is non-nil, swap with the preceding paragraph."
             (forward-line -1))
           (setq adjacent-end (line-end-position))
           (when (or (>= adjacent-start adjacent-end)
-                    (and (not up) (not (= adjacent-start (if up
-                                                (save-excursion
-                                                  (goto-char current-start)
-                                                  (forward-line -1)
-                                                  (while (and (looking-at-p "[ \t]*$")
-                                                              (not (bobp)))
-                                                    (forward-line -1))
-                                                  (point))
-                                              (save-excursion
-                                                (goto-char current-end)
-                                                (forward-line 1)
-                                                (while (and (looking-at-p "[ \t]*$")
-                                                            (not (eobp)))
-                                                  (forward-line 1))
-                                                (point)))))))
+                    (and (not up) (/= adjacent-start adjacent-candidate)))
             (user-error "Adjacent Markdown block is not a paragraph"))
           (goto-char adjacent-start)
           (when (or (markdown-heading-at-point)
                     (markdown-list-item-at-point-p)
                     (markdown-table-at-point-p)
-                    (markdown-code-block-at-point-p)
-                    (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
-                    (markdown-line-is-reference-definition-p)
+                    (markdown/nonparagraph-block-p)
                     (seq-some
                      (lambda (property)
                        (get-text-property (line-beginning-position) property))
-                     my/markdown-nonparagraph-properties))
+                     markdown/nonparagraph-properties))
             (user-error "Adjacent Markdown block is not a paragraph"))
           (dolist (bounds (list (cons current-start current-end)
                                 (cons adjacent-start adjacent-end)))
@@ -5066,11 +7114,9 @@ When UP is non-nil, swap with the preceding paragraph."
               (when (or (markdown-heading-at-point)
                         (markdown-list-item-at-point-p)
                         (markdown-table-at-point-p)
-                        (markdown-code-block-at-point-p)
-                        (looking-at-p (concat "[ \t]*" markdown-regex-html-tag))
-                        (markdown-line-is-reference-definition-p)
+                        (markdown/nonparagraph-block-p)
                         (seq-some #'markdown-text-property-at-point
-                                  my/markdown-nonparagraph-properties)
+                                  markdown/nonparagraph-properties)
                         (and (looking-at-p markdown-regex-declarative-metadata)
                              (markdown-metadata-line-p
                               (point) markdown-regex-declarative-metadata))
@@ -5286,22 +7332,50 @@ When UP is non-nil, swap with the preceding paragraph."
     (evil-local-set-key state (kbd "SPC t B")
                         #'send/markdown-fenced-code)))
 
-(add-hook 'markdown-ts-mode-hook #'markdown/install-structural-bindings)
-(add-hook 'markdown-mode-hook #'markdown/install-structural-bindings)
 (add-to-list
  'auto-mode-alist
  `("\\.md\\'" .
    ,(lambda ()
       (if (treesit-ready-p '(markdown markdown-inline) t)
-          (progn
-            (require 'markdown-ts-mode)
-            (markdown-ts-mode))
+          (markdown-ts-mode)
         (if (string-equal (file-name-nondirectory buffer-file-name)
                           "README.md")
             (gfm-mode)
           (markdown-mode))))))
 
-;;; Org and general notes
+;; SECTION: Org
+;; Built-in operations are org-agenda, org-capture, org-set-effort,
+;; org-set-tags-command, org-table-recalculate-buffer-tables,
+;; org-babel-execute-src-block, org-ctrl-c-ctrl-c, org-todo, org-open-at-point,
+;; org-capture-finalize, and org-capture-kill.
+
+(defun org/document/set-title (title)
+  "Set the document TITLE in the current buffer."
+  (interactive
+   (progn
+     (unless (derived-mode-p 'org-mode)
+       (user-error "Visit an Org document first"))
+     (list (note/validate-single-line
+            (string-trim (read-string "Document title: " (org-get-title)))
+            "document title"))))
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let ((case-fold-search t)
+            (end (save-excursion
+                   (when (re-search-forward "^\\*+ " nil t) (line-beginning-position)))))
+        (if (re-search-forward "^#\\+title:.*$" end t)
+            (replace-match (concat "#+title: " title) t t)
+          (goto-char (point-min))
+          (insert "#+title: " title "\n\n"))))))
+
+(defun org/toggle-subtree-narrowing ()
+  "Narrow to the current Org subtree, or widen the buffer."
+  (interactive)
+  (if (buffer-narrowed-p)
+      (widen)
+    (org-narrow-to-subtree)))
 
 (defun org/return ()
   "Delete an empty Org item, create a sibling, or preserve native return."
@@ -5326,26 +7400,26 @@ When UP is non-nil, swap with the preceding paragraph."
               (org-insert-item checkbox))))
       (call-interactively #'org-return))))
 
-(defcustom my/work-shared-directory
+(defcustom note/store/shared-directory
   (expand-file-name "~/morg/shared/")
   "Shared personal Org and Markdown store."
   :type 'directory)
 
-(defcustom my/work-private-directory
+(defcustom note/store/private-directory
   (expand-file-name "~/morg/private/")
   "Private Org and Markdown store."
   :type 'directory)
 
-(defcustom my/workflow-life-file
-  (expand-file-name "notes/irl/life.org" my/work-shared-directory)
+(defcustom org/life/file
+  (expand-file-name "notes/irl/life.org" note/store/shared-directory)
   "Optional non-work Org file included in the agenda when it exists."
   :type 'file)
 
 (defun note/store/directory (store)
   "Return STORE's note directory, accepting only shared or private."
   (pcase store
-    ("shared" my/work-shared-directory)
-    ("private" my/work-private-directory)
+    ("shared" note/store/shared-directory)
+    ("private" note/store/private-directory)
     (_ (user-error "Unknown note store: %s" store))))
 
 (defun picker/note/store/read ()
@@ -5392,268 +7466,105 @@ When UP is non-nil, swap with the preceding paragraph."
 
 Existing files are preserved.  Unsaved visiting buffers and creation failures
 stop capture before an existing destination can be overwritten."
-  (unless (file-exists-p my/workflow-life-file)
-    (let ((buffer (get-file-buffer my/workflow-life-file)))
+  (unless (file-exists-p org/life/file)
+    (let ((buffer (get-file-buffer org/life/file)))
       (when (and buffer (buffer-modified-p buffer))
         (user-error "Life capture file has unsaved contents"))
-      (make-directory (file-name-directory my/workflow-life-file) t)
+      (make-directory (file-name-directory org/life/file) t)
       (with-temp-buffer
         (insert "* Backlog\n** Inbox\n\n"
                 "* Areas\n** Ideas\n** Writing Ideas\n"
                 "** Startup Ideas\n** Research Ideas\n")
-        (write-region (point-min) (point-max) my/workflow-life-file
+        (write-region (point-min) (point-max) org/life/file
                       nil 'silent nil 'excl))
       (when buffer
         (with-current-buffer buffer
           (revert-buffer t t)))))
-  my/workflow-life-file)
+  org/life/file)
 
-(defun note/validate-single-line (text description)
-  "Return TEXT trimmed when it is a nonempty single line for DESCRIPTION."
-  (unless (and (stringp text)
-               (not (string-empty-p (string-trim text)))
-               (not (string-match-p "[\r\n]" text)))
-    (user-error "%s must be one nonempty line" description))
-  (string-trim text))
-
-(defun note/validate-path-component (project-key)
-  "Return PROJECT-KEY when it is a safe single path component.
-
-Signal `user-error' before composing any project storage path otherwise."
-  (let ((project-key (note/validate-single-line project-key "Project key")))
-    (unless (and
-               (not (file-name-absolute-p project-key))
-               (not (string-prefix-p "~" project-key))
-               (not (member project-key '("." "..")))
-               (not (string-match-p "[\\\\/]" project-key)))
-      (user-error "Project key must be one nonempty directory component"))
-    project-key))
-
-(with-eval-after-load 'org-roam
-  (cl-defmethod org-roam-node-slug :around ((node org-roam-node))
-    (replace-regexp-in-string "_" "-" (cl-call-next-method))))
-
-(defun note/roam/activate-store (store)
-  "Activate STORE's separately scoped Org-roam directory and database.
-
-Private indexing is limited to projects because the private store also
-contains legacy imports.  An unfinished capture must be finalized first."
-  (require 'org-roam)
-  (let ((directory (if (equal store "private")
-                       (expand-file-name "projects/" (note/store/directory store))
-                     (note/store/directory store)))
-        (database (expand-file-name (format "org-roam-%s.db" store)
-                                    user-emacs-directory))
-        (exclusions (if (equal store "private")
-                        (list org-attach-id-dir "\\`imported/")
-                      (list org-attach-id-dir))))
-    (unless (file-directory-p directory)
-      (user-error "Note store directory does not exist: %s" directory))
-    (unless (and (equal org-roam-directory directory)
-                 (equal org-roam-db-location database)
-                 (equal org-roam-file-exclude-regexp exclusions))
-      (when (seq-some (lambda (buffer)
-                       (buffer-local-value 'org-capture-mode buffer))
-                     (buffer-list))
-        (user-error "Finish the active Org capture before switching note stores"))
-      (when org-roam-db-autosync-mode
-        (org-roam-db-autosync-mode -1))
-      (setq org-roam-directory directory
-            org-roam-db-location database
-            org-roam-file-exclude-regexp exclusions))
-    (if org-roam-db-autosync-mode
-        (org-roam-db-sync)
-      (org-roam-db-autosync-mode 1))))
-
-(defun note/roam/update-saved-note ()
-  "Update a saved note only in the currently selected Org-roam store."
-  (when (and (bound-and-true-p org-roam-db-autosync-mode)
-             (buffer-file-name)
-             (org-roam-file-p (buffer-file-name)))
-    (org-roam-db-update-file)))
-
-(add-hook 'org-mode-hook
-          (lambda ()
-            (add-hook 'after-save-hook #'note/roam/update-saved-note nil t)))
-
-(defun picker/roam/shared/list ()
-  "Find a shared Org-roam node, capturing new titles into the shared inbox."
+(defun org/journal/open ()
+  "Visit the existing journal for the current store and year."
   (interactive)
-  (note/roam/activate-store "shared")
-  (let ((node (org-roam-node-read)))
-    (if (org-roam-node-file node)
-        (org-roam-node-visit node current-prefix-arg)
-      (note/roam/capture-note (org-roam-node-title node)
-                                (expand-file-name "inbox/" my/work-shared-directory)))))
+  (let ((file (org/journal/file)))
+    (unless (file-regular-p file) (user-error "No journal at %s" file))
+    (find-file file)))
 
-(defun picker/roam/list ()
-  "Choose a store and find one of its Org-roam notes."
+(defun org/reflections/open ()
+  "Visit the existing reflections file for the current store and year."
   (interactive)
-  (let ((store (picker/note/store/read)))
-    (if (equal store "shared")
-        (picker/roam/shared/list)
-      (note/roam/activate-store store)
-      (org-roam-node-visit (org-roam-node-read nil nil nil t) current-prefix-arg))))
+  (let ((file (expand-file-name (format-time-string "logs/%Y/reflections.org")
+                                (note/store/directory (note/store/resolve-current)))))
+    (unless (file-regular-p file) (user-error "No reflections at %s" file))
+    (find-file file)))
 
-(defun note/roam/insert-link ()
-  "Insert a node link from the current note store."
+(defun org/life/open ()
+  "Visit the existing life document."
   (interactive)
-  (let ((store (note/store/resolve-current)))
-    (note/roam/activate-store store)
-    (if (equal store "shared")
-        (org-roam-node-insert)
-      (let ((node (org-roam-node-read nil nil nil t)))
-        (org-insert-link nil (concat "id:" (org-roam-node-id node))
-                         (org-roam-node-title node))))))
+  (unless (file-regular-p org/life/file)
+    (user-error "No life document at %s" org/life/file))
+  (find-file org/life/file))
 
-(defun note/roam/capture-note (title directory)
-  "Capture TITLE as a new semantic filename in the active store's DIRECTORY.
+(require 'org-datetree)
 
-Existing files and unsaved buffers at the destination are never reused."
-  (let* ((title (note/validate-single-line title "Note title"))
-         (node (org-roam-node-create :title title))
-         (slug (note/validate-path-component (org-roam-node-slug node)))
-         (file (expand-file-name (concat slug ".org") directory))
-         (buffer (get-file-buffer file)))
-    (when (or (file-exists-p file) (file-symlink-p file)
-              (and buffer (buffer-modified-p buffer)))
-      (user-error "Note destination already exists: %s" file))
-    (make-directory directory t)
-    (org-roam-capture-
-     :node node
-     :templates `(("n" "note" plain "%?"
-                   :target (file+head ,(file-relative-name file org-roam-directory)
-                                      "#+title: ${title}\n")
-                   :unnarrowed t))
-     :props '(:finalize find-file))))
+(defun org/datetree/copy-subtree (&optional file cut)
+  "Copy a subtree to the datetree selected by its timestamp.
 
-(defun note/inbox/create ()
-  "Create a shared inbox note without a timestamp in its filename."
+The current time is used if the entry has no timestamp. If FILE
+is nil, copy in the current file. If CUT is non-nil, move the subtree."
+  (interactive "f")
+  (let* ((datetree-date (or (org-entry-get nil "TIMESTAMP" t)
+                            (org-read-date t nil "now")))
+         (date (org-date-to-gregorian datetree-date)))
+    (save-excursion
+      (org-copy-subtree nil cut)
+      (when file
+        (find-file file))
+      (org-datetree-find-date-create date)
+      (org-narrow-to-subtree)
+      (outline-show-subtree)
+      (org-end-of-subtree t)
+      (newline)
+      (goto-char (point-max))
+      (org-paste-subtree 4)
+      (widen))))
+
+(defun org/datetree/refile-subtree (&optional file)
+  "Refile a subtree to the datetree selected by its timestamp.
+
+The current time is used if the entry has no timestamp. If FILE
+is nil, refile in the current file."
+  (interactive "f")
+  (org/datetree/copy-subtree file t))
+
+(defun org/journal/refile-subtree ()
+  "Refile the current Org subtree into the journal datetree."
   (interactive)
-  (let ((title (read-string "Note title: ")))
-    (note/roam/activate-store "shared")
-    (note/roam/capture-note title (expand-file-name "inbox/" my/work-shared-directory))))
-
-(defun note/refile ()
-  "Move the current Org note to a category or project while preserving IDs.
-
-Require a saved, ordinary Org file and reject destination collisions."
-  (interactive)
-  (let* ((source (buffer-file-name))
-         (source-store (note/store/resolve-for-file source)))
-    (unless (and (derived-mode-p 'org-mode) source-store
-                 (file-regular-p source) (not (file-symlink-p source)))
-      (user-error "Visit an ordinary Org note in a note store first"))
-    (when (member (file-name-nondirectory source) '("index.org" "project.org"))
-      (user-error "Move descriptive notes, not managed project indexes"))
-    (when (buffer-modified-p)
-      (user-error "Save the note before moving it"))
-    (let* ((store (picker/note/store/read))
-           (kind (if (equal store "private") "project"
-                   (completing-read "Destination type: " '("project" "category") nil t)))
-           (directory
-            (if (equal kind "project")
-                (let* ((root (expand-file-name "projects/" (note/store/directory store)))
-                       (projects (seq-filter
-                                  (lambda (name)
-                                    (and (file-directory-p (expand-file-name (concat "./" name) root))
-                                         (not (and (equal store "private") (equal name "imported")))))
-                                  (directory-files root nil directory-files-no-dot-files-regexp)))
-                       (project (expand-file-name
-                                 (concat "./" (completing-read "Project: " projects nil t)) root)))
-                  (project/path/require-real-directory project)
-                  (unless (project/path/under-truename-p project (note/store/directory store))
-                    (user-error "Project is outside the selected note store: %s" project))
-                  (if (file-exists-p (expand-file-name "project.org" project))
-                      (let ((notes (expand-file-name "notes" project)))
-                        (when (project/path/entry-exists-p notes)
-                          (project/path/require-real-directory notes))
-                        notes)
-                    project))
-              (let* ((root (expand-file-name "notes/" my/work-shared-directory))
-                     (choices (when (file-directory-p root)
-                                (seq-filter
-                                 (lambda (name) (file-directory-p (expand-file-name name root)))
-                                 (directory-files root nil directory-files-no-dot-files-regexp))))
-                     (category (note/validate-path-component
-                                (completing-read "Category: " choices nil nil))))
-                (expand-file-name (file-name-as-directory category) root))))
-           (destination (expand-file-name (file-name-nondirectory source) directory))
-           (buffer (get-file-buffer destination)))
-      (when (or (file-exists-p destination) (file-symlink-p destination)
-                (and buffer (buffer-modified-p buffer)))
-        (user-error "Note destination already exists: %s" destination))
-      (make-directory directory t)
-      (note/roam/activate-store source-store)
-      (rename-file source destination nil)
-      (set-visited-file-name destination t)
-      (org-roam-db-sync)
-      (unless (equal source-store store)
-        (note/roam/activate-store store))
-      (org-id-update-id-locations (list destination) t)
-      (message "Moved note to %s" destination))))
-
-(defun org/toggle-subtree-narrowing ()
-  "Narrow to the current Org subtree, or widen the buffer."
-  (interactive)
-  (if (buffer-narrowed-p)
-      (widen)
-    (org-narrow-to-subtree)))
+  (save-excursion
+    (org/datetree/refile-subtree (org/journal/prepare-capture-file))))
 
 (use-package org
-    :config
+  :config
   (keymap-set org-mode-map "RET" #'org/return)
+  (evil-define-key '(normal visual insert) org-mode-map
+    (kbd "C-c C-c") #'org-ctrl-c-ctrl-c
+    (kbd "C-c C-t") #'org-todo
+    (kbd "C-c C-o") #'org-open-at-point)
+  (evil-define-key '(normal visual) org-mode-map
+    (kbd "SPC o C") #'org/datetree/copy-subtree
+    (kbd "SPC o D") #'org/datetree/refile-subtree
+    (kbd "SPC o J") #'org/journal/refile-subtree
+    (kbd "SPC o T") #'org/document/set-title)
+  (setq org-odt-pixels-per-inch 192.0
+        org-preview-latex-default-process 'dvisvgm
+        org-format-latex-options
+        '(:foreground default :background default :scale 2.5
+          :html-foreground "Black" :html-background "Transparent"
+          :html-scale 1.0
+          :matchers ("begin" "$1" "$" "$$" "\\(" "\\[")))
   (setq org-todo-keywords
-	'((sequence "PROJ(P!)" "TODO(t!)" "REVIEW(r!)" "POST(p!)" "DOING(d!)" "BLOCKED(b!)" "|" "DONE(f!)" "CANCELED(c!@)"))
-  )
-  (setq org-directory my/work-shared-directory)
-  (setq org-capture-templates
-	`(
-    ("r" "Reflections")
-    ("rw" "Weekly Reflection" entry
-    (file+datetree org/reflections/prepare-capture-file)
-    (file ,(expand-file-name "templates/weekly.org" my/work-shared-directory))
-    :empty-lines 1
-    :tree-type week
-    :clock-in t :clock-resume t
-    ; :after-finalize my/remove-datetree-day-heading
-    )
-    ("rm" "Monthly Reflection" entry
-    (file+datetree org/reflections/prepare-capture-file)
-    (file ,(expand-file-name "templates/monthly.org" my/work-shared-directory))
-    :empty-lines 1
-    :tree-type month
-    :clock-in t :clock-resume t
-    )
-
-    ;; journal
-	  ("m" "Meeting" entry (file+datetree org/journal/prepare-capture-file)
-	   "* %T %? :meeting:work:" :empty-lines 1)
-	  ("l" "Log" entry (file+datetree org/journal/prepare-capture-file)
-	   "* %T %? :log:" :empty-lines 1)
-	  ("t" "Add Task" entry (file+datetree org/journal/prepare-capture-file)
-	   "* TODO %? \n:LOGBOOK:\n- State \"TODO\" from  %U\n:END:" :empty-lines 1)
-	  ("T" "Add Project Task" entry (function task/capture-target)
-	   "* TODO %?" :empty-lines 1)
-	  ("j" "Journal Entry" entry (file+datetree org/journal/prepare-capture-file)
-	   "* %t :journal:\n%?" :empty-lines 1)
-
-    ;; life
-	  ("b" "Task: Backlog" entry (file+olp org/life/ensure-capture-file "Backlog" "Inbox")
-	   "* TODO %? :backlog:\n:LOGBOOK:\n- State \"TODO\" from  %U\n:END:" :empty-lines 1)
-	  ("n" "Note" entry (file+olp org/life/ensure-capture-file "Backlog" "Inbox")
-	   "* %T %? :note:" :empty-lines 1)
-
-	  ("i" "Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Ideas")
-	   "* %? :inbox:idea:\nAdded: %U" :empty-lines 1)
-	  ("w" "Writing Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Writing Ideas")
-	   "* %? :writing:idea:\nAdded: %U" :empty-lines 1)
-	  ("s" "Startup Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Startup Ideas")
-	   "* %? :startup:idea:\nAdded: %U" :empty-lines 1)
-	  ("R" "Research Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Research Ideas")
-	   "* %? :research:idea:\nAdded: %U" :empty-lines 1)
-    )
-  )
+        '((sequence "PROJ(P!)" "TODO(t!)" "REVIEW(r!)" "POST(p!)" "DOING(d!)"
+                    "BLOCKED(b!)" "|" "DONE(f!)" "CANCELED(c!@)")))
+  (setq org-directory note/store/shared-directory)
 
   ; refiling
   (setq org-refile-targets '((nil :maxlevel . 9)))
@@ -5715,19 +7626,61 @@ Require a saved, ordinary Org file and reject destination collisions."
 
 )
 
+(use-package org-capture
+  :config
+  (add-hook 'org-capture-mode-hook #'evil-insert-state)
+  (evil-define-key '(normal visual insert) org-capture-mode-map
+    (kbd "C-c C-c") #'org-capture-finalize
+    (kbd "C-c C-k") #'org-capture-kill)
+  (setq org-capture-templates
+        `(("r" "Reflections")
+          ("rw" "Weekly Reflection" entry
+           (file+datetree org/reflections/prepare-capture-file)
+           (file ,(expand-file-name "templates/weekly.org" note/store/shared-directory))
+           :empty-lines 1
+           :tree-type week
+           :clock-in t :clock-resume t
+           ;; :after-finalize my/remove-datetree-day-heading
+           )
+          ("rm" "Monthly Reflection" entry
+           (file+datetree org/reflections/prepare-capture-file)
+           (file ,(expand-file-name "templates/monthly.org" note/store/shared-directory))
+           :empty-lines 1
+           :tree-type month
+           :clock-in t :clock-resume t)
+
+          ;; journal
+          ("m" "Meeting" entry (file+datetree org/journal/prepare-capture-file)
+           "* %T %? :meeting:work:" :empty-lines 1)
+          ("l" "Log" entry (file+datetree org/journal/prepare-capture-file)
+           "* %T %? :log:" :empty-lines 1)
+          ("t" "Add Task" entry (file+datetree org/journal/prepare-capture-file)
+           "* TODO %? \n:LOGBOOK:\n- State \"TODO\" from  %U\n:END:" :empty-lines 1)
+          ("T" "Add Project Task" entry (function task/capture-target)
+           "* TODO %?" :empty-lines 1)
+          ("j" "Journal Entry" entry (file+datetree org/journal/prepare-capture-file)
+           "* %t :journal:\n%?" :empty-lines 1)
+
+          ;; life
+          ("b" "Task: Backlog" entry (file+olp org/life/ensure-capture-file "Backlog" "Inbox")
+           "* TODO %? :backlog:\n:LOGBOOK:\n- State \"TODO\" from  %U\n:END:" :empty-lines 1)
+          ("n" "Note" entry (file+olp org/life/ensure-capture-file "Backlog" "Inbox")
+           "* %T %? :note:" :empty-lines 1)
+
+          ("i" "Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Ideas")
+           "* %? :inbox:idea:\nAdded: %U" :empty-lines 1)
+          ("w" "Writing Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Writing Ideas")
+           "* %? :writing:idea:\nAdded: %U" :empty-lines 1)
+          ("s" "Startup Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Startup Ideas")
+           "* %? :startup:idea:\nAdded: %U" :empty-lines 1)
+          ("R" "Research Idea" entry (file+olp org/life/ensure-capture-file "Areas" "Research Ideas")
+           "* %? :research:idea:\nAdded: %U" :empty-lines 1))))
+
 (require 'org-tempo)
 
 (use-package org-fragtog
   :ensure t
-  :hook (org-mode . org-fragtog-mode)
-  :init
-  (setq org-odt-pixels-per-inch 192.0
-        org-preview-latex-default-process 'dvisvgm
-        org-format-latex-options
-        '(:foreground default :background default :scale 2.5
-          :html-foreground "Black" :html-background "Transparent"
-          :html-scale 1.0
-          :matchers ("begin" "$1" "$" "$$" "\\(" "\\["))))
+  :hook (org-mode . org-fragtog-mode))
 
 (use-package evil-org
   :ensure t
@@ -5740,14 +7693,372 @@ Require a saved, ordinary Org file and reject destination collisions."
   (require 'evil-org-agenda)
   (evil-org-agenda-set-keys))
 
+(use-package ob-async
+  :ensure t
+  :init
+  (setq ob-async-inject-variables "\\borg-babel.+")
+  (add-hook 'ob-async-pre-execute-src-block-hook
+            (lambda ()
+              ;; Configure TRAMP in the asynchronous Emacs process.
+              (setq tramp-completion-reread-directory-timeout nil
+                    tramp-default-method "sshx"
+                    tramp-use-connection-share nil))))
+
+;; SECTION: Roam
+
+(defun note/validate-single-line (text description)
+  "Return TEXT trimmed when it is a nonempty single line for DESCRIPTION."
+  (unless (and (stringp text)
+               (not (string-empty-p (string-trim text)))
+               (not (string-match-p "[\r\n]" text)))
+    (user-error "%s must be one nonempty line" description))
+  (string-trim text))
+
+(defun note/validate-path-component (project-key)
+  "Return PROJECT-KEY when it is a safe single path component.
+
+Signal `user-error' before composing any project storage path otherwise."
+  (let ((project-key (note/validate-single-line project-key "Project key")))
+    (unless (and
+               (not (file-name-absolute-p project-key))
+               (not (string-prefix-p "~" project-key))
+               (not (member project-key '("." "..")))
+               (not (string-match-p "[\\\\/]" project-key)))
+      (user-error "Project key must be one nonempty directory component"))
+    project-key))
+
+(defun note/roam/activate-store (store)
+  "Activate STORE's separately scoped Org-roam directory and database.
+
+Private indexing is limited to projects because the private store also
+contains legacy imports.  An unfinished capture must be finalized first."
+  (interactive (list (picker/note/store/read)))
+  (require 'org-roam)
+  (let ((directory (if (equal store "private")
+                       (expand-file-name "projects/" (note/store/directory store))
+                     (note/store/directory store)))
+        (database (expand-file-name (format "org-roam-%s.db" store)
+                                    user-emacs-directory))
+        (exclusions (if (equal store "private")
+                        (list org-attach-id-dir "\\`imported/")
+                      (list org-attach-id-dir))))
+    (unless (file-directory-p directory)
+      (user-error "Note store directory does not exist: %s" directory))
+    (unless (and (equal org-roam-directory directory)
+                 (equal org-roam-db-location database)
+                 (equal org-roam-file-exclude-regexp exclusions))
+      (when (seq-some (lambda (buffer)
+                       (buffer-local-value 'org-capture-mode buffer))
+                     (buffer-list))
+        (user-error "Finish the active Org capture before switching note stores"))
+      (when org-roam-db-autosync-mode
+        (org-roam-db-autosync-mode -1))
+      (setq org-roam-directory directory
+            org-roam-db-location database
+            org-roam-file-exclude-regexp exclusions))
+    (if org-roam-db-autosync-mode
+        (org-roam-db-sync)
+      (org-roam-db-autosync-mode 1))))
+
+(defun note/roam/update-saved-note ()
+  "Update a saved note only in the currently selected Org-roam store."
+  (when (and (bound-and-true-p org-roam-db-autosync-mode)
+             (buffer-file-name)
+             (org-roam-file-p (buffer-file-name)))
+    (org-roam-db-update-file)))
+
+(defun picker/roam/read (store &optional allow-new)
+  "Select an exact Org-roam node from STORE."
+  (let ((build
+         (lambda ()
+           (note/roam/activate-store store)
+           (let* ((nodes (org-roam-node-list))
+                  (titles (seq-group-by #'org-roam-node-title nodes)))
+             (mapcar
+              (lambda (node)
+                (let ((file (org-roam-node-file node))
+                      (title (org-roam-node-title node)))
+                  (cons (if (cddr (assoc title titles))
+                            (format "%s  [%s:%d]" title
+                                    (file-relative-name file org-roam-directory)
+                                    (org-roam-node-point node))
+                          title)
+                        (vector store file (org-roam-node-id node)
+                                (org-roam-node-level node)))))
+              nodes)))))
+    (picker/read-source 'roam/node "Node: " build allow-new)))
+
+(defun note/roam/require-node (target)
+  "Resolve TARGET by exact store, file, ID, and file/heading kind."
+  (pcase-let ((`[,store ,file ,id ,level] target))
+    (unless (and store (not (file-remote-p file))
+                 (equal store (note/store/resolve-for-file file))
+                 (file-regular-p file) (not (file-symlink-p file)))
+      (user-error "Node file is no longer in its original store: %s" file))
+    (let ((position (org-id-find-id-in-file id file t)))
+      (unless (and position
+                   (verify-visited-file-modtime (marker-buffer position))
+                   (org-with-point-at position
+                     (eq (zerop level) (org-before-first-heading-p))))
+        (user-error "Org node %s changed. Refresh the list with g r" id))
+      position)))
+
+(defun note/roam/edit (&optional targets)
+  "Visit the existing file or heading of each selected Org-roam node."
+  (interactive)
+  (dolist (position (mapcar #'note/roam/require-node
+                            (collect/resolve-targets
+                             (or targets (list (picker/roam/read (picker/note/store/read)))))))
+    (funcall (if current-prefix-arg #'switch-to-buffer-other-window #'switch-to-buffer)
+             (marker-buffer position))
+    (widen)
+    (goto-char position)
+    (unless (org-before-first-heading-p)
+      (org-fold-show-context 'org-goto))))
+
+(defun picker/roam/shared/list ()
+  "Find a shared Org-roam node, capturing new titles into the shared inbox."
+  (interactive)
+  (let ((selection (picker/roam/read "shared" t)))
+    (if (stringp selection)
+        (note/roam/capture-note selection (expand-file-name "inbox/" note/store/shared-directory))
+      (note/roam/edit (list selection)))))
+
+(defun picker/roam/list ()
+  "Choose a store and find one of its Org-roam notes."
+  (interactive)
+  (let ((store (picker/note/store/read)))
+    (if (equal store "shared")
+        (picker/roam/shared/list)
+      (note/roam/edit (list (picker/roam/read store))))))
+
+(defun note/roam/insert-link ()
+  "Insert a node link from the current note store."
+  (interactive)
+  (let ((store (note/store/resolve-current)))
+    (note/roam/activate-store store)
+    (if (equal store "shared")
+        (org-roam-node-insert)
+      (let ((node (org-roam-node-read nil nil nil t)))
+        (org-insert-link nil (concat "id:" (org-roam-node-id node))
+                         (org-roam-node-title node))))))
+
+(defun note/roam/capture-note (title directory)
+  "Capture TITLE as a new semantic filename in the active store's DIRECTORY.
+
+Existing files and unsaved buffers at the destination are never reused."
+  (let* ((title (note/validate-single-line title "Note title"))
+         (node (org-roam-node-create :title title))
+         (slug (note/validate-path-component (org-roam-node-slug node)))
+         (file (expand-file-name (concat slug ".org") directory))
+         (buffer (get-file-buffer file)))
+    (when (or (file-exists-p file) (file-symlink-p file)
+              (and buffer (buffer-modified-p buffer)))
+      (user-error "Note destination already exists: %s" file))
+    (make-directory directory t)
+    (org-roam-capture-
+     :node node
+     :templates `(("n" "note" plain "%?"
+                   :target (file+head ,(file-relative-name file org-roam-directory)
+                                      "#+title: ${title}\n")
+                   :unnarrowed t))
+     :props '(:finalize find-file))))
+
+(defun note/inbox/create ()
+  "Create a shared inbox note without a timestamp in its filename."
+  (interactive)
+  (let ((title (read-string "Note title: ")))
+    (note/roam/activate-store "shared")
+    (note/roam/capture-note title (expand-file-name "inbox/" note/store/shared-directory))))
+
+(defun note/roam/create ()
+  "Capture a new note in the selected store."
+  (interactive)
+  (let* ((store (picker/note/store/read))
+         (title (read-string "Note title: ")))
+    (note/roam/activate-store store)
+    (note/roam/capture-note title (expand-file-name "inbox/" org-roam-directory))))
+
+(defun note/roam/copy-identifier (&optional targets)
+  "Copy IDs or selected existing fields for Org-roam TARGETS."
+  (interactive)
+  (let ((field (collect/read-copy-field nil "Copy node field: "
+                                        '("ID" "Title" "Path" "Heading" "Link") "ID")))
+    (unless targets
+      (unless (and (derived-mode-p 'org-mode) buffer-file-name)
+        (user-error "Visit an Org-roam node first"))
+      (org-with-wide-buffer
+       (let* ((level (or (org-current-level) 0))
+              (id (org-entry-get nil "ID")))
+         (unless id (user-error "This node has no existing Org ID"))
+         (setq targets (list (vector (note/store/resolve-for-file buffer-file-name)
+                                     buffer-file-name id level))))))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (let* ((position (note/roam/require-node target))
+                      (id (aref target 2))
+                      (level (aref target 3)))
+                 (org-with-point-at position
+                   (pcase field
+                     ("ID" id)
+                     ("Link" (concat "id:" id))
+                     ("Path" buffer-file-name)
+                     ("Title" (if (> level 0)
+                                  (org-get-heading t t t t)
+                                (cadr (assoc "TITLE" (org-collect-keywords '("TITLE"))))))
+                     ("Heading" (when (> level 0)
+                                  (format "%s:%d:%s" buffer-file-name (line-number-at-pos)
+                                          (string-join (org-get-outline-path t) " / "))))))))
+             (collect/resolve-targets targets)))))
+
+(defun note/roam/delete (&optional targets)
+  "Delete the selected file nodes or heading subtrees after review."
+  (interactive)
+  (let* ((entries (delete-dups
+                   (collect/resolve-targets
+                    (or targets (list (picker/roam/read (picker/note/store/read)))))))
+         (plans
+          (mapcar (lambda (target)
+                    (let ((position (note/roam/require-node target)))
+                      (org-with-point-at position
+                        (when (or (buffer-modified-p)
+                                  (member (file-name-nondirectory buffer-file-name)
+                                          '("index.org" "project.org"))
+                                  (project/resolve-location buffer-file-name))
+                          (user-error "Save or use the managed operation for %s" buffer-file-name))
+                        (list target position (if (zerop (aref target 3))
+                                                  (point-max)
+                                                (org-end-of-subtree t t))))))
+                  entries)))
+    (setq plans
+          (seq-remove
+           (lambda (plan)
+             (pcase-let ((`(,_ ,position ,_) plan))
+               (seq-some (lambda (other)
+                           (let ((start (nth 1 other)))
+                             (and (eq (marker-buffer start) (marker-buffer position))
+                                  (< start position (nth 2 other)))))
+                         plans)))
+           plans))
+    (when (seq-some (lambda (buffer) (buffer-local-value 'org-capture-mode buffer))
+                    (buffer-list))
+      (user-error "Finish the active Org capture before deleting nodes"))
+    (when (org/selection/confirm
+           (format "Delete %d node(s)? " (length plans))
+           (mapcar (lambda (plan) (format "%s  id:%s" (aref (car plan) 1)
+                                          (aref (car plan) 2))) plans))
+      (dolist (plan plans)
+        (pcase-let* ((`[,store ,file ,_ ,level] (car plan))
+                     (position (note/roam/require-node (car plan))))
+          (when (buffer-modified-p (marker-buffer position))
+            (user-error "Save %s before deleting nodes" file))
+          (note/roam/activate-store store)
+          (if (zerop level)
+              (progn
+                (delete-file file t)
+                (kill-buffer (marker-buffer position))
+                (org-roam-db-clear-file file))
+            (org-with-point-at position
+              (delete-region (point) (save-excursion (org-end-of-subtree t t)))
+              (save-buffer)
+              (org-roam-db-update-file file)))
+          (org-id-update-id-locations (list file) t))))))
+
+(defun note/refile (&optional targets)
+  "Move the current Org note to a category or project while preserving IDs.
+
+Require a saved, ordinary Org file and reject destination collisions."
+  (interactive)
+  (when (seq-some (lambda (buffer) (buffer-local-value 'org-capture-mode buffer))
+                  (buffer-list))
+    (user-error "Finish the active Org capture before moving notes"))
+  (if targets
+      (let ((sources
+             (mapcar (lambda (target)
+                       (unless (zerop (aref target 3))
+                         (user-error "Refile requires a file node"))
+                       (marker-buffer (note/roam/require-node target)))
+                     (delete-dups (collect/resolve-targets targets)))))
+        (dolist (buffer sources)
+          (with-current-buffer buffer (note/refile))))
+    (let* ((source (buffer-file-name))
+         (source-store (note/store/resolve-for-file source)))
+    (unless (and (derived-mode-p 'org-mode) source-store
+                 (file-regular-p source) (not (file-symlink-p source)))
+      (user-error "Visit an ordinary Org note in a note store first"))
+    (when (member (file-name-nondirectory source) '("index.org" "project.org"))
+      (user-error "Move descriptive notes, not managed project indexes"))
+    (when (buffer-modified-p)
+      (user-error "Save the note before moving it"))
+    (let* ((store (picker/note/store/read))
+           (kind (if (equal store "private") "project"
+                   (completing-read "Destination type: " '("project" "category") nil t)))
+           (directory
+            (if (equal kind "project")
+                (let* ((root (expand-file-name "projects/" (note/store/directory store)))
+                       (projects (seq-filter
+                                  (lambda (name)
+                                    (and (file-directory-p (expand-file-name (concat "./" name) root))
+                                         (not (and (equal store "private") (equal name "imported")))))
+                                  (directory-files root nil directory-files-no-dot-files-regexp)))
+                       (project (expand-file-name
+                                 (concat "./" (completing-read "Project: " projects nil t)) root)))
+                  (project/path/require-real-directory project)
+                  (unless (project/path/under-truename-p project (note/store/directory store))
+                    (user-error "Project is outside the selected note store: %s" project))
+                  (if (file-exists-p (expand-file-name "project.org" project))
+                      (let ((notes (expand-file-name "notes" project)))
+                        (when (project/path/entry-exists-p notes)
+                          (project/path/require-real-directory notes))
+                        notes)
+                    project))
+              (let* ((root (expand-file-name "notes/" note/store/shared-directory))
+                     (choices (when (file-directory-p root)
+                                (seq-filter
+                                 (lambda (name) (file-directory-p (expand-file-name name root)))
+                                 (directory-files root nil directory-files-no-dot-files-regexp))))
+                     (category (note/validate-path-component
+                                (completing-read "Category: " choices nil nil))))
+                (expand-file-name (file-name-as-directory category) root))))
+           (destination (expand-file-name (file-name-nondirectory source) directory))
+           (buffer (get-file-buffer destination)))
+      (unless (project/path/under-truename-p destination (note/store/directory store))
+        (user-error "Note destination is outside the selected store: %s" destination))
+      (when (or (file-exists-p destination) (file-symlink-p destination)
+                (and buffer (buffer-modified-p buffer)))
+        (user-error "Note destination already exists: %s" destination))
+      (make-directory directory t)
+      (note/roam/activate-store source-store)
+      (rename-file source destination nil)
+      (set-visited-file-name destination t)
+      (org-roam-db-sync)
+      (unless (equal source-store store)
+        (note/roam/activate-store store))
+      (org-id-update-id-locations (list destination) t)
+      (message "Moved note to %s" destination)))))
+
+(defvar-keymap note/roam/actions-map
+  "o" #'note/roam/edit
+  "e" #'note/roam/edit
+  "d" #'note/roam/delete
+  "m" #'note/refile
+  "w" #'note/roam/copy-identifier)
+
+(collect/register-actions 'roam/node 'note/roam/actions-map
+                          #'note/roam/edit #'note/roam/delete
+                          #'note/refile #'note/roam/copy-identifier)
+
 (use-package org-roam
   :ensure t
   :commands (org-roam-node-find org-roam-node-insert org-roam-db-autosync-mode)
   :init
-  (when (file-directory-p my/work-shared-directory)
+  (add-hook 'org-mode-hook
+            (lambda ()
+              (add-hook 'after-save-hook #'note/roam/update-saved-note nil t)))
+  (when (file-directory-p note/store/shared-directory)
     (add-hook 'after-init-hook #'org-roam-db-autosync-mode))
   :custom
-  (org-roam-directory my/work-shared-directory)
+  (org-roam-directory note/store/shared-directory)
   (org-roam-capture-templates
    '(("d" "shared inbox" plain "%?"
       :target (file+head "inbox/${slug}.org"
@@ -5756,9 +8067,16 @@ Require a saved, ordinary Org file and reject destination collisions."
   (org-roam-db-location (expand-file-name "org-roam-shared.db" user-emacs-directory))
   (org-roam-extract-new-file-path "inbox/${slug}.org")
   (org-roam-display-template
-   (concat "${title:*} " (propertize "${tags:*}" 'face 'org-tag))))
+   (concat "${title:*} " (propertize "${tags:*}" 'face 'org-tag)))
+  :config
+  (cl-defmethod org-roam-node-slug :around ((node org-roam-node))
+    (replace-regexp-in-string "_" "-" (cl-call-next-method))))
 
-;; research
+;; SECTION: Citations
+;; Org Ref provides org-ref-insert-cite-link (o b),
+;; org-ref-open-pdf-at-point (o p), and org-ref-open-url-at-point (o u).
+;; gscholar-bibtex (o S) looks up bibliographic data.
+
 (use-package org-ref
   :ensure t
   :commands (org-ref-insert-cite-link
@@ -5784,54 +8102,76 @@ Require a saved, ordinary Org file and reject destination collisions."
   :ensure t
   :commands gscholar-bibtex)
 
-(use-package ob-async
-  :ensure t)
-
-;;;; Org datetrees
-
-(require 'org-datetree)
-
-(defun org/datetree/copy-subtree (&optional file cut)
-  "Copy a subtree to the datetree selected by its timestamp.
-
-The current time is used if the entry has no timestamp. If FILE
-is nil, copy in the current file. If CUT is non-nil, move the subtree."
-  (interactive "f")
-  (let* ((datetree-date (or (org-entry-get nil "TIMESTAMP" t)
-                            (org-read-date t nil "now")))
-         (date (org-date-to-gregorian datetree-date)))
-    (save-excursion
-      (org-copy-subtree nil cut)
-      (when file
-        (find-file file))
-      (org-datetree-find-date-create date)
-      (org-narrow-to-subtree)
-      (outline-show-subtree)
-      (org-end-of-subtree t)
-      (newline)
-      (goto-char (point-max))
-      (org-paste-subtree 4)
-      (widen))))
-
-(defun org/datetree/refile-subtree (&optional file)
-  "Refile a subtree to the datetree selected by its timestamp.
-
-The current time is used if the entry has no timestamp. If FILE
-is nil, refile in the current file."
-  (interactive "f")
-  (org/datetree/copy-subtree file t))
-(when (and (not noninteractive)
-           (not (daemonp))
-           (not (server-running-p server-name)))
-  (server-start))
-
-(defun org/journal/refile-subtree ()
-  "Refile the current Org subtree into the journal datetree."
+(defun citation/copy-identifier (&optional targets)
+  "Copy existing citekeys or fields from the bibliography."
   (interactive)
-  (save-excursion
-    (org/datetree/refile-subtree (org/journal/prepare-capture-file))))
+  (let ((field (collect/read-copy-field nil "Copy citation field: "
+                                        '("citekey" "doi" "url") "citekey")))
+    (unless targets
+      (when (file-remote-p default-directory)
+        (user-error "Citation copy requires a local bibliography"))
+      (require 'bibtex)
+      (setq targets
+            (if (derived-mode-p 'bibtex-mode)
+                (list (save-excursion
+                        (bibtex-beginning-of-entry)
+                        (vector buffer-file-name (cdr (assoc "=key=" (bibtex-parse-entry))))))
+              (require 'org-ref)
+              (let* ((key (when (derived-mode-p 'org-mode)
+                            (save-excursion
+                              (or (org-element-property
+                                   :key (org-element-lineage (org-element-context)
+                                                            'citation-reference t))
+                                  (org-ref-get-bibtex-key-under-cursor)))))
+                     (files (mapcar #'expand-file-name (org-ref-find-bibliography)))
+                     (build
+                      (lambda ()
+                        (cl-loop for file in files
+                                 unless (file-remote-p file)
+                                 append
+                                 (with-temp-buffer
+                                   (insert-file-contents file)
+                                   (bibtex-mode)
+                                   (let (rows)
+                                     (bibtex-map-entries
+                                      (lambda (key _start _end)
+                                        (push (cons (format "%s [%s]" key (abbreviate-file-name file))
+                                                    (vector file key))
+                                              rows)))
+                                     (nreverse rows))))))
+                     (rows (funcall build))
+                     (matches (and key (seq-filter (lambda (row) (equal (aref (cdr row) 1) key))
+                                                  rows))))
+                (list (or (and (length= matches 1) (cdar matches))
+                          (picker/read-target 'citation/record "Citation: " (or matches rows)
+                                              build)))))))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (pcase-let ((`[,file ,key] target))
+                 (unless (and key file (not (file-remote-p file)))
+                   (user-error "No existing local citation at point"))
+                 (with-temp-buffer
+                   (if-let* ((source (get-file-buffer file)))
+                       (insert-buffer-substring source)
+                     (insert-file-contents file))
+                   (bibtex-mode)
+                   (unless (bibtex-search-entry key)
+                     (user-error "Citation is no longer present: %s" key))
+                   (if (equal field "citekey")
+                       key
+                     (cdr (assoc-string field (bibtex-parse-entry t) t))))))
+             (collect/resolve-targets targets)))))
 
-;;; Terms, sending and review
+(defvar-keymap citation/actions-map
+  "RET" #'citation/copy-identifier
+  "w" #'citation/copy-identifier)
+
+(collect/register-actions 'citation/record 'citation/actions-map #'citation/copy-identifier)
+
+;; SECTION: Terminals
+;; Ghostel redraw uses ghostel-force-redraw (s-r). Ghostel input forwards
+;; S-<left> via ghostel--send-event. The leader exposes term-sessions-history
+;; (q h) and term-sessions-store-org-link (q o) for the current zmx session.
 
 (use-package ghostel
   :preface
@@ -5874,14 +8214,14 @@ is nil, refile in the current file."
                      (> (length (window-list (window-frame window) 'no-minibuf)) 1))
             (quit-window nil window)))))))
 
-(defvar my/ghostel-command-mode-map (make-sparse-keymap)
+(defvar term/ghostel/command-mode-map (make-sparse-keymap)
   "Emacs command map used while a Ghostel terminal remains live.")
 
 (defun term/ghostel/enter-command-input ()
   "Enter Ghostel command input with Evil normal state."
   (interactive)
   (ghostel-emacs-mode)
-  (use-local-map my/ghostel-command-mode-map)
+  (use-local-map term/ghostel/command-mode-map)
   (evil-normal-state))
 
 (defun term/ghostel/resume-input ()
@@ -5891,6 +8231,20 @@ is nil, refile in the current file."
   (evil-insert-state)
   (ghostel-force-redraw)
   (ghostel--anchor-window nil t))
+
+(defvar leader/map nil
+  "Leader map shared by Evil normal and visual states.")
+
+(defvar window/editor-map nil
+  "Window prefix map for Evil Normal and Visual states.")
+
+(defvar window/terminal-map nil
+  "Window prefix map for terminal input in Evil Insert state.")
+
+;; Ghostel and the global bindings use the same maps on startup and reload.
+(setq leader/map (make-sparse-keymap)
+      window/editor-map (make-sparse-keymap)
+      window/terminal-map (make-sparse-keymap))
 
 (use-package evil-ghostel
   :preface
@@ -5918,12 +8272,12 @@ is nil, refile in the current file."
                  #'term/ghostel/evil/enter-insert-when-cursor-ready)
   (advice-add 'evil-ghostel--insert-state-entry :around
               #'term/ghostel/evil/enter-insert-when-cursor-ready)
-  (set-keymap-parent my/ghostel-command-mode-map
+  (set-keymap-parent term/ghostel/command-mode-map
                      (copy-keymap ghostel-readonly-mode-map))
-  (keymap-set my/ghostel-command-mode-map "C-c"
+  (keymap-set term/ghostel/command-mode-map "C-c"
               (keymap-lookup (current-global-map) "C-c"))
   (dolist (key '("i" "a" "I" "A" "o" "RET" "<return>" "s-<escape>"))
-    (keymap-set my/ghostel-command-mode-map key
+    (keymap-set term/ghostel/command-mode-map key
                 #'term/ghostel/resume-input))
   (keymap-set ghostel-char-mode-map "s-<escape>"
               #'term/ghostel/enter-command-input)
@@ -5950,7 +8304,16 @@ is nil, refile in the current file."
     (kbd "C-c") (keymap-lookup (current-global-map) "C-c")
     (kbd "C-x") (keymap-lookup (current-global-map) "C-x")
     (kbd "C-h") (keymap-lookup (current-global-map) "C-h")
-    (kbd "M-x") #'picker/command/list))
+    (kbd "M-x") #'picker/command/list)
+  (keymap-set ghostel-char-mode-map "C-b" window/terminal-map)
+  (keymap-set term/ghostel/command-mode-map "C-b" window/editor-map)
+  (keymap-set term/ghostel/command-mode-map "M-SPC" leader/map)
+  (evil-define-key* 'insert evil-ghostel-mode-map
+    (kbd "C-b") window/terminal-map
+    (kbd "M-SPC") leader/map)
+  (evil-define-key* 'normal evil-ghostel-mode-map
+    (kbd "C-b") window/editor-map
+    (kbd "M-SPC") leader/map))
 
 (defvar ghostel-compile-buffer-name)
 (use-package term-sessions
@@ -5965,8 +8328,6 @@ is nil, refile in the current file."
   "Show the native zmx session list."
   (interactive)
   (term-sessions-list))
-
-;;;; Text delivery and annotations
 
 (declare-function ghostel-buffer-list "ghostel")
 (declare-function ghostel-create "ghostel" (name action))
@@ -5984,21 +8345,17 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
   (require 'term-sessions-frontends)
   (term-sessions--read-session-entry prompt require-existing))
 
-(defconst my/right-split-action
+(defconst window/right-split-action
   '((display-buffer-in-direction)
     (direction . right)
     (window-width . 0.5))
   "Display action for equal-width right-hand splits.")
 
-(defconst my/below-split-action
+(defconst window/below-split-action
   '((display-buffer-in-direction)
     (direction . below)
     (window-height . 0.5))
   "Display action for equal-height below splits.")
-
-(defun send/target/remember (target)
-  "Save TARGET as the current tab's last successful text target."
-  (tab/set-current-property 'my/send-text-last-target target))
 
 (defun term/ghostel/target-live-p (target)
   "Return non-nil when TARGET retains its live Ghostel buffer and process pair."
@@ -6009,13 +8366,300 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
          (eq process (get-buffer-process buffer))
          (process-live-p process))))
 
-(defvar my/cwd-terminal-targets nil
+(defun term/zmx/require-entry (entry)
+  "Require ENTRY to name an active session on its captured backend."
+  (require 'term-sessions-zmx)
+  (let ((default-directory (term-sessions--entry-directory entry))
+        (name (term-sessions--entry-name entry)))
+    (unless (term-sessions--active-p name)
+      (user-error "zmx session %s is no longer active at %s" name default-directory))
+    entry))
+
+(defun term/zmx/targets (targets)
+  "Decode typed TARGETS or accept explicit zmx entry plists."
+  (collect/resolve-targets (if (keywordp (car-safe targets)) (list targets) targets)))
+
+(defun term/zmx/list-directories ()
+  "Capture the backend routes used by the native zmx table."
+  (require 'term-sessions-list)
+  (term-sessions-list--delete-duplicate-directories
+   (append (list (term-sessions-list--local-directory))
+           (term-sessions-list--session-buffer-directories)
+           (term-sessions-list--open-remote-directories))))
+
+(defun term/zmx/rows (rows)
+  "Turn native tabulated ROWS into typed session rows."
+  (mapcar (lambda (row)
+            (let* ((entry (car row))
+                   (directory (term-sessions--entry-directory entry)))
+              (cons (format "%s @ %s"
+                            (term-sessions--entry-name entry)
+                            (or (file-remote-p directory) "local"))
+                    entry)))
+          rows))
+
+(defun term/zmx/collect-source (directories criteria)
+  "Return a source that lists sessions on DIRECTORIES with native CRITERIA."
+  (lambda ()
+    (let ((term-sessions-list--narrow-criteria criteria))
+      (term/zmx/rows
+       (term-sessions-list--filtered-entries
+        (mapcan (lambda (directory)
+                  (if (file-remote-p directory)
+                      (term-sessions-list--query-remote-directory directory)
+                    (term-sessions-list--query-directory directory)))
+                directories))))))
+
+(defun term/zmx/collect ()
+  "Collect zmx sessions from the native table or the current backend routes."
+  (interactive)
+  (let* ((native (derived-mode-p 'term-sessions-list-mode))
+         (directories
+          (term-sessions-list--delete-duplicate-directories
+           (append (term/zmx/list-directories)
+                   (when native
+                     (mapcar (lambda (row) (term-sessions--entry-directory (car row)))
+                             tabulated-list-entries)))))
+         (build (term/zmx/collect-source directories
+                                        (and native term-sessions-list--narrow-criteria))))
+    (if native
+        (collect/show 'term/zmx-session #'term/zmx/open build
+                      (term/zmx/rows tabulated-list-entries))
+      (collect/show 'term/zmx-session #'term/zmx/open build))))
+
+(defun term/zmx/read-existing (prompt &optional local-only)
+  "Read a zmx session entry with PROMPT.
+With LOCAL-ONLY, use existing context or query only the local backend."
+  (require 'term-sessions-list)
+  (cond
+   ((derived-mode-p 'term-sessions-list-mode)
+    (term-sessions-list--entry-at-point))
+   ((eq (bound-and-true-p term-sessions-current-backend) 'zmx)
+    (require 'term-sessions-actions)
+    (term-sessions-action--current-buffer-entry))
+   (t
+    (let* ((directories (if local-only
+                            (list (term-sessions-list--local-directory))
+                          (term/zmx/list-directories)))
+           (build (term/zmx/collect-source directories nil)))
+      (picker/read-source 'term/zmx-session prompt build)))))
+
+(defun term/zmx/open (targets)
+  "Open existing zmx sessions in order on their captured routes."
+  (interactive (list (term/zmx/read-existing "Open zmx session: ")))
+  (require 'term-sessions-frontends)
+  (let (result)
+    (dolist (target (term/zmx/targets targets) result)
+      (let* ((entry (term/zmx/require-entry target))
+             (directory (term-sessions--entry-directory entry))
+             ;; The native cache scan sees its temporary default-directory in
+             ;; the invoking buffer, whose frontend still has its own route.
+             (term-sessions-current-terminal-p
+              (and term-sessions-current-terminal-p
+                   (equal (term-sessions--directory-key default-directory)
+                          (term-sessions--directory-key directory)))))
+        (setq result (term-sessions-open-with-frontend entry nil nil nil))))))
+
+(defun term/zmx/create (name &optional directory)
+  "Create a fresh zmx session named NAME in DIRECTORY."
+  (interactive (list (read-string "New zmx session name: ")))
+  (require 'term-sessions-frontends)
+  (when (string-empty-p name)
+    (user-error "zmx session name cannot be empty"))
+  (let ((default-directory (or directory (project/command-directory)))
+        (term-sessions-current-terminal-p nil))
+    (when (term-sessions--active-p name)
+      (user-error "zmx session %s already exists at %s" name default-directory))
+    (term-sessions-open (list :name name :directory default-directory))))
+
+(defun term/zmx/delete (targets)
+  "Confirm and stop the selected persistent sessions."
+  (interactive
+   (list (or (collect/marked-targets 'term/zmx-session)
+             (term/zmx/read-existing "Stop zmx session: "))))
+  (let ((entries (mapcar #'term/zmx/require-entry (term/zmx/targets targets))))
+    (when (yes-or-no-p (format "Stop %d zmx session(s)? " (length entries)))
+      (dolist (entry entries)
+        (term/zmx/require-entry entry)
+        (let ((default-directory (term-sessions--entry-directory entry)))
+          (term-sessions--zmx "kill" (term-sessions--entry-name entry)))))))
+
+(defun term/zmx/history (targets)
+  "Show history for the selected persistent sessions."
+  (interactive (list (term/zmx/read-existing "History for zmx session: ")))
+  (dolist (entry (term/zmx/targets targets))
+    (term/zmx/require-entry entry)
+    (let ((default-directory (term-sessions--entry-directory entry)))
+      (term-sessions-history (term-sessions--entry-name entry)))))
+
+(defun term/zmx/send (targets &optional command)
+  "Send the same reviewed COMMAND to the selected persistent sessions."
+  (interactive
+   (list (or (collect/marked-targets 'term/zmx-session)
+             (term/zmx/read-existing "Send to zmx session: "))))
+  (let* ((entries (mapcar #'term/zmx/require-entry (term/zmx/targets targets)))
+         (command (or command (read-string "Command: " nil 'term-sessions-command-history))))
+    (when (yes-or-no-p (format "Send %S to %d zmx session(s)? " command (length entries)))
+      (dolist (entry entries)
+        (term/zmx/require-entry entry)
+        (let ((default-directory (term-sessions--entry-directory entry)))
+          (term-sessions-send-command (term-sessions--entry-name entry) command))))))
+
+(defun term/zmx/link (targets)
+  "Copy Org links for the selected persistent sessions."
+  (interactive
+   (list (or (collect/marked-targets 'term/zmx-session)
+             (term/zmx/read-existing "Link to zmx session: "))))
+  (term/zmx/copy-identifier targets "org-link"))
+
+(defun term/zmx/copy-identifier (targets &optional field)
+  "Copy a session name or another existing zmx field for TARGETS."
+  (interactive (list (term/zmx/read-existing "Copy zmx session: " t)))
+  (let ((field (collect/read-copy-field field "Copy zmx field: "
+                                        '("name" "backend" "directory" "org-link") "name")))
+    (require 'term-sessions-list)
+    (require 'term-sessions-org)
+    (collect/copy-strings
+     (mapcar (lambda (entry)
+               (let ((directory (term-sessions--entry-directory entry)))
+                 ;; Copy captured remote metadata without querying its backend.
+                 (unless (file-remote-p directory)
+                   (term/zmx/require-entry entry))
+                 (pcase field
+                   ("name" (term-sessions--entry-name entry))
+                   ("backend" (term-sessions-list--location-label directory))
+                   ("directory" directory)
+                   ("org-link" (term-sessions--org-link-for-entry entry)))))
+             (term/zmx/targets targets)))))
+
+(defvar-keymap term/zmx-session-map
+  "o" #'term/zmx/open
+  "d" #'term/zmx/delete
+  "h" #'term/zmx/history
+  "s" #'term/zmx/send
+  "l" #'term/zmx/link
+  "w" #'term/zmx/copy-identifier)
+
+(collect/register-actions 'term/zmx-session 'term/zmx-session-map
+                          #'term/zmx/open #'term/zmx/delete #'term/zmx/history
+                          #'term/zmx/send #'term/zmx/link #'term/zmx/copy-identifier)
+
+(use-package term-sessions-list
+  :defer t
+  :config
+  (keymap-set term-sessions-list-mode-map "RET" #'term/zmx/open)
+  (keymap-set term-sessions-list-mode-map "o" #'term/zmx/open)
+  (keymap-set term-sessions-list-mode-map "C-q" #'term/zmx/collect)
+  (keymap-set term-sessions-list-mode-map "C-c w" #'term/zmx/copy-identifier)
+  (evil-define-key* '(normal visual) term-sessions-list-mode-map
+    (kbd "RET") #'term/zmx/open
+    (kbd "o") #'term/zmx/open
+    (kbd "C-q") #'term/zmx/collect
+    (kbd "C-c w") #'term/zmx/copy-identifier))
+
+(defun term/ghostel/standalone-p (buffer)
+  "Return non-nil for a local standalone Ghostel terminal BUFFER."
+  (and (buffer-live-p buffer)
+       (with-current-buffer buffer
+         (and (derived-mode-p 'ghostel-mode)
+              (eq (alist-get 'kind ghostel-identity) 'term)
+              (not (file-remote-p default-directory))
+              (not (bound-and-true-p term-sessions-current-terminal-p))))))
+
+(defun term/ghostel/require-terminal (target)
+  "Return the live standalone buffer with TARGET's recorded process."
+  (let ((buffer (plist-get target :buffer)))
+    (unless (and (term/ghostel/standalone-p buffer)
+                 (term/ghostel/target-live-p target))
+      (user-error "The local Ghostel terminal is no longer available"))
+    buffer))
+
+(defun term/ghostel/rows ()
+  "Return selection rows for local standalone Ghostel terminals."
+  (require 'ghostel)
+  (cl-loop for buffer in (ghostel-buffer-list)
+           for process = (get-buffer-process buffer)
+           when (and (process-live-p process) (term/ghostel/standalone-p buffer))
+           collect (cons (buffer-name buffer)
+                         (list :buffer buffer :process process))))
+
+(defun term/ghostel/read (prompt)
+  "Use the current standalone Ghostel or read one with PROMPT."
+  (if (and (term/ghostel/standalone-p (current-buffer))
+           (process-live-p (get-buffer-process (current-buffer))))
+      (list :buffer (current-buffer) :process (get-buffer-process (current-buffer)))
+    (picker/read-source 'term/ghostel-terminal prompt #'term/ghostel/rows)))
+
+(defun picker/term/ghostel/list ()
+  "Collect live local standalone Ghostel terminals."
+  (interactive)
+  (collect/show 'term/ghostel-terminal #'term/ghostel/open #'term/ghostel/rows))
+
+(defun term/ghostel/targets (targets)
+  "Decode typed TARGETS or accept a standalone Ghostel target plist."
+  (collect/resolve-targets (if (keywordp (car-safe targets)) (list targets) targets)))
+
+(defun term/ghostel/open (targets)
+  "Select the exact Ghostel terminals in TARGETS in order."
+  (interactive (list (term/ghostel/read "Open Ghostel terminal: ")))
+  (let (result)
+    (dolist (target (term/ghostel/targets targets) result)
+      (setq result (pop-to-buffer (term/ghostel/require-terminal target))))))
+
+(defun term/ghostel/rename-buffer (targets &optional name)
+  "Rename each selected terminal's display buffer."
+  (interactive (list (term/ghostel/read "Rename Ghostel terminal: ")))
+  (dolist (target (term/ghostel/targets targets))
+    (let* ((buffer (term/ghostel/require-terminal target))
+           (new-name (or name (read-string "New Ghostel buffer name: " (buffer-name buffer)))))
+      (with-current-buffer (term/ghostel/require-terminal target)
+        (rename-buffer new-name)))))
+
+(defun term/ghostel/stop (targets)
+  "Confirm and kill each selected standalone Ghostel terminal buffer."
+  (interactive
+   (list (or (collect/marked-targets 'term/ghostel-terminal)
+             (term/ghostel/read "Stop Ghostel terminal: "))))
+  (let* ((targets (term/ghostel/targets targets))
+         (buffers (mapcar #'term/ghostel/require-terminal targets)))
+    (when (yes-or-no-p (format "Stop %d local Ghostel terminal(s)? " (length buffers)))
+      (let ((ghostel-query-before-killing nil))
+        (dolist (target targets)
+          (let ((buffer (term/ghostel/require-terminal target)))
+            (unless (kill-buffer buffer)
+              (user-error "Ghostel terminal %s was not stopped" (buffer-name buffer)))))))))
+
+(defun term/ghostel/copy-identifier (targets &optional field)
+  "Copy a live Ghostel buffer name, terminal title, or directory."
+  (interactive (list (term/ghostel/read "Copy Ghostel terminal: ")))
+  (let ((field (collect/read-copy-field field "Copy Ghostel field: "
+                                        '("name" "title" "directory") "name")))
+    (collect/copy-strings
+     (mapcar (lambda (target)
+               (with-current-buffer (term/ghostel/require-terminal target)
+                 (pcase field
+                   ("name" (buffer-name))
+                   ("title" ghostel-title)
+                   ("directory" default-directory))))
+             (term/ghostel/targets targets)))))
+
+(defvar-keymap term/ghostel-terminal-map
+  "o" #'term/ghostel/open
+  "r" #'term/ghostel/rename-buffer
+  "d" #'term/ghostel/stop
+  "w" #'term/ghostel/copy-identifier)
+
+(collect/register-actions 'term/ghostel-terminal 'term/ghostel-terminal-map
+                          #'term/ghostel/open #'term/ghostel/rename-buffer
+                          #'term/ghostel/stop #'term/ghostel/copy-identifier)
+
+(defvar term/zmx/directory-targets nil
   "Persistent zmx target descriptors cached by normalized directories.")
 
-(defvar my/project-ghostel-id-sequences nil
+(defvar term/ghostel/project-id-sequences nil
   "Next Ghostel terminal ID by project-root and workspace-label pair.")
 
-(defvar my/project-ghostel-targets nil
+(defvar term/ghostel/project-targets nil
   "Ghostel targets cached by project-root and workspace-label pair.")
 
 (defun term/context-directory ()
@@ -6039,25 +8683,6 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
   (let ((default-directory (project/command-directory)))
     (call-interactively #'term-sessions-open)))
 
-(defcustom my/project-index-directory "~/projects/"
-  "Initial directory of the shared projects-index shell."
-  :type 'directory
-  :group 'project)
-
-(defun project/open-index-terminal ()
-  "Show the shared projects-index shell in this pane and return its buffer."
-  (interactive)
-  (condition-case err
-      (let ((directory (file-name-as-directory (expand-file-name my/project-index-directory)))
-            (display-buffer-overriding-action '(display-buffer-same-window)))
-        (make-directory directory t)
-        (get-buffer (term-sessions-open-with-frontend
-                     (list :name "projects-index" :directory directory)
-                     nil 'ghostel t)))
-    (error
-     (message "Project index terminal unavailable: %s" (error-message-string err))
-     (switch-to-buffer (get-scratch-buffer-create)))))
-
 (defun term/tab-label ()
   "Return the current tab name in a form safe for terminal names."
   (let* ((name (or (tab/current-property 'name) "default"))
@@ -6078,9 +8703,9 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
 (defun term/ghostel/next-project-id (directory workspace-label)
   "Return the next Ghostel ID for DIRECTORY and WORKSPACE-LABEL."
   (let* ((key (cons directory workspace-label))
-         (id (1+ (or (alist-get key my/project-ghostel-id-sequences nil nil #'equal)
+         (id (1+ (or (alist-get key term/ghostel/project-id-sequences nil nil #'equal)
                      0))))
-    (setf (alist-get key my/project-ghostel-id-sequences nil nil #'equal) id)
+    (setf (alist-get key term/ghostel/project-id-sequences nil nil #'equal) id)
     id))
 
 (defun term/toggle-cached (cache-symbol key create target-live-p)
@@ -6122,7 +8747,7 @@ a target descriptor and returns non-nil when its backing terminal is live."
                            :directory directory
                            :cwd (or (file-remote-p directory 'localname)
                                     directory)))
-         (display-buffer-overriding-action my/right-split-action))
+         (display-buffer-overriding-action window/right-split-action))
     (term-sessions-open descriptor nil)
     (let ((buffer (current-buffer)))
       (unless (buffer-live-p buffer)
@@ -6133,7 +8758,7 @@ a target descriptor and returns non-nil when its backing terminal is live."
   "Toggle the persistent zmx terminal for the current project or directory."
   (interactive)
   (term/toggle-cached
-   'my/cwd-terminal-targets
+   'term/zmx/directory-targets
    (term/context-directory)
    #'term/zmx/create-for-directory
    (lambda (target) (buffer-live-p (plist-get target :buffer)))))
@@ -6144,17 +8769,161 @@ a target descriptor and returns non-nil when its backing terminal is live."
          (label (cdr key))
          (id (term/ghostel/next-project-id directory label))
          (name (term/name directory "g" id label)))
-    (term/ghostel/create-in-split name directory my/right-split-action)))
+    (term/ghostel/create-in-split name directory window/right-split-action)))
 
 (defun term/ghostel/toggle-for-project-tab ()
   "Toggle the Ghostel terminal for the current project or directory."
   (interactive)
   (require 'ghostel)
   (term/toggle-cached
-   'my/project-ghostel-targets
+   'term/ghostel/project-targets
    (cons (term/context-directory) (term/tab-label))
    #'term/ghostel/create-for-project-tab
    #'term/ghostel/target-live-p))
+
+(defun term/ghostel/create-in-split (&optional name directory display-action)
+  "Create a nonpersistent Ghostel terminal and save it for this tab.
+NAME remains explicit, DIRECTORY defaults to `default-directory', and
+DISPLAY-ACTION defaults to `window/right-split-action'."
+  (interactive
+   (let ((directory (project/command-directory)))
+     (list (read-string "Ghostel buffer name (optional): ") directory)))
+  (unless directory
+    (setq directory (project/command-directory)))
+  (unless display-action
+    (setq display-action window/right-split-action))
+  (require 'ghostel)
+  (let* ((default-directory directory)
+         (buffer
+          (ghostel-create name display-action))
+         (target (list :type 'ghostel
+                       :directory directory
+                       :buffer buffer
+                       :process (get-buffer-process buffer))))
+    (unless (term/ghostel/target-live-p target)
+      (user-error "Created Ghostel buffer cannot accept input"))
+    (send/target/remember target)))
+
+(defun term/zmx/open-in-split
+    (&optional entry command display-action)
+  "Open or create zmx session ENTRY in a split and save it for this tab.
+COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
+`window/right-split-action'."
+  (interactive
+   (let* ((directory (project/command-directory))
+          (default-directory directory)
+          (entry (progn
+                   (require 'term-sessions-list)
+                   (picker/term/zmx/read "zmx session: " nil)))
+          (name (plist-get entry :name))
+          (command
+           (when (and current-prefix-arg
+                      (not (plist-member entry :session)))
+             (read-string "Command for new session (optional): "))))
+     (when (string-empty-p name)
+       (user-error "zmx session name cannot be empty"))
+     (list entry
+           (unless (string-empty-p (or command "")) command)
+           window/right-split-action)))
+  (unless display-action
+    (setq display-action window/right-split-action))
+  (let ((default-directory (plist-get entry :directory))
+        (display-buffer-overriding-action display-action))
+    (when (string-empty-p (plist-get entry :name))
+      (user-error "zmx session name cannot be empty"))
+    (term-sessions-open entry command)
+    (let ((buffer (current-buffer)))
+      (send/target/remember
+       (plist-put (copy-sequence entry) :type 'zmx))
+      (with-current-buffer buffer
+        (term/ghostel/resume-input)))))
+
+(defvar term/zmx/terminal-name-sequence 0
+  "Sequence used to keep generated zmx terminal names unique.")
+
+(defun term/zmx/create-in-split (display-action)
+  "Create a fresh persistent zmx terminal using DISPLAY-ACTION."
+  (let* ((directory (project/command-directory))
+         (directory-name
+          (file-name-nondirectory
+           (directory-file-name (expand-file-name directory))))
+         (readable-name
+          (replace-regexp-in-string
+           "[^[:alnum:]_.-]+" "-"
+           (if (string-empty-p directory-name) "root" directory-name)))
+         (name (format "emacs-%s-%s-%d-%d"
+                       readable-name
+                       (format-time-string "%Y%m%d-%H%M%S")
+                       (emacs-pid)
+                       (cl-incf term/zmx/terminal-name-sequence)))
+         (entry (list :name name
+                      :directory directory
+                      :cwd (or (file-remote-p directory 'localname)
+                               directory))))
+    (term/zmx/open-in-split entry nil display-action)))
+
+(defun term/zmx/create-right ()
+  "Create a fresh persistent zmx terminal in a right-side split."
+  (interactive)
+  (term/zmx/create-in-split window/right-split-action))
+
+(defun term/zmx/create-below ()
+  "Create a fresh persistent zmx terminal in a below split."
+  (interactive)
+  (term/zmx/create-in-split window/below-split-action))
+
+(defun term/run-project-command ()
+  "Select and run a catalogued task at the current project root."
+  (interactive)
+  (let* ((project (project-current t))
+         (root (project-root project))
+         labels)
+    (unless (funcall (get 'project/commands 'safe-local-variable)
+                     project/commands)
+      (user-error "Project catalog must contain nonempty string pairs"))
+    (setq labels (mapcar #'car project/commands))
+    (unless (and (assoc "Compile" project/commands)
+                 (assoc "Test" project/commands))
+      (user-error "Project catalog must define Compile and Test"))
+    (when (not (= (length labels) (length (delete-dups (copy-sequence labels)))))
+      (user-error "Project catalog contains duplicate task labels"))
+    (let* ((catalog
+            (append
+             (list (assoc "Compile" project/commands)
+                   (assoc "Test" project/commands)
+                   (or (assoc "Check" project/commands)
+                       '("Check" . "./run.py check"))
+                   (or (assoc "Fix" project/commands)
+                       '("Fix" . "./run.py check --fix")))
+             (seq-remove
+              (lambda (entry)
+                (member (car entry) '("Compile" "Test" "Check" "Fix")))
+              project/commands)))
+           (table
+            (completion-table-with-metadata
+             catalog '((display-sort-function . identity)
+                       (cycle-sort-function . identity))))
+           (label (completing-read "Project task: " table nil t
+                                   nil nil "Compile"))
+           (command (cdr (assoc label catalog)))
+           (default-directory root)
+           (compile-command command)
+           (ghostel-compile-buffer-name
+            (format "*ghostel-compile: %s %s*" (project-name project) label)))
+      (ghostel-compile command))))
+
+(defun term/ghostel/send-control-b ()
+  "Send a literal Ctrl-B to the terminal."
+  (interactive)
+  (ghostel-send-key "b" "ctrl"))
+
+;; SECTION: Text delivery
+;; Markdown-local o RET and t b replay fenced code to the last target.
+;; Markdown-local t B selects a target for the fenced code.
+
+(defun send/target/remember (target)
+  "Save TARGET as the current tab's last successful text target."
+  (tab/set-current-property 'my/send-text-last-target target))
 
 (defun send/target/deliver (target text replay)
   "Deliver TEXT to TARGET, clearing stale object targets during REPLAY."
@@ -6232,7 +9001,7 @@ a target descriptor and returns non-nil when its backing terminal is live."
          (when (string-empty-p (plist-get entry :name))
            (user-error "zmx session name cannot be empty"))
          (when (string= selection "create new")
-           (let ((display-buffer-overriding-action my/right-split-action))
+           (let ((display-buffer-overriding-action window/right-split-action))
              (term-sessions-open entry nil)
              (let ((buffer (current-buffer)))
                (with-current-buffer buffer
@@ -6303,7 +9072,7 @@ a target descriptor and returns non-nil when its backing terminal is live."
                      buffer)
                  (let ((default-directory (project/command-directory)))
                    (setq buffer
-                         (ghostel-create name my/right-split-action)))
+                         (ghostel-create name window/right-split-action)))
                  (setq target (list :type 'ghostel
                                     :buffer buffer
                                     :process (get-buffer-process buffer)))
@@ -6410,101 +9179,13 @@ suitable interpreter.  No results are written back to the Markdown file."
   (interactive)
   (send/text (markdown/fenced-code-body)))
 
-(defun term/ghostel/create-in-split (&optional name directory display-action)
-  "Create a nonpersistent Ghostel terminal and save it for this tab.
-NAME remains explicit, DIRECTORY defaults to `default-directory', and
-DISPLAY-ACTION defaults to `my/right-split-action'."
-  (interactive
-   (let ((directory (project/command-directory)))
-     (list (read-string "Ghostel buffer name (optional): ") directory)))
-  (unless directory
-    (setq directory (project/command-directory)))
-  (unless display-action
-    (setq display-action my/right-split-action))
-  (require 'ghostel)
-  (let* ((default-directory directory)
-         (buffer
-          (ghostel-create name display-action))
-         (target (list :type 'ghostel
-                       :directory directory
-                       :buffer buffer
-                       :process (get-buffer-process buffer))))
-    (unless (term/ghostel/target-live-p target)
-      (user-error "Created Ghostel buffer cannot accept input"))
-    (send/target/remember target)))
+;; SECTION: Review
+;; q calls quit-window in the review list.
 
-(defun term/zmx/open-in-split
-    (&optional entry command display-action)
-  "Open or create zmx session ENTRY in a split and save it for this tab.
-COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
-`my/right-split-action'."
-  (interactive
-   (let* ((directory (project/command-directory))
-          (default-directory directory)
-          (entry (progn
-                   (require 'term-sessions-list)
-                   (picker/term/zmx/read "zmx session: " nil)))
-          (name (plist-get entry :name))
-          (command
-           (when (and current-prefix-arg
-                      (not (plist-member entry :session)))
-             (read-string "Command for new session (optional): "))))
-     (when (string-empty-p name)
-       (user-error "zmx session name cannot be empty"))
-     (list entry
-           (unless (string-empty-p (or command "")) command)
-           my/right-split-action)))
-  (unless display-action
-    (setq display-action my/right-split-action))
-  (let ((default-directory (plist-get entry :directory))
-        (display-buffer-overriding-action display-action))
-    (when (string-empty-p (plist-get entry :name))
-      (user-error "zmx session name cannot be empty"))
-    (term-sessions-open entry command)
-    (let ((buffer (current-buffer)))
-      (send/target/remember
-       (plist-put (copy-sequence entry) :type 'zmx))
-      (with-current-buffer buffer
-        (term/ghostel/resume-input)))))
-
-(defvar my/zmx-terminal-name-sequence 0
-  "Sequence used to keep generated zmx terminal names unique.")
-
-(defun term/zmx/create-in-split (display-action)
-  "Create a fresh persistent zmx terminal using DISPLAY-ACTION."
-  (let* ((directory (project/command-directory))
-         (directory-name
-          (file-name-nondirectory
-           (directory-file-name (expand-file-name directory))))
-         (readable-name
-          (replace-regexp-in-string
-           "[^[:alnum:]_.-]+" "-"
-           (if (string-empty-p directory-name) "root" directory-name)))
-         (name (format "emacs-%s-%s-%d-%d"
-                       readable-name
-                       (format-time-string "%Y%m%d-%H%M%S")
-                       (emacs-pid)
-                       (cl-incf my/zmx-terminal-name-sequence)))
-         (entry (list :name name
-                      :directory directory
-                      :cwd (or (file-remote-p directory 'localname)
-                               directory))))
-    (term/zmx/open-in-split entry nil display-action)))
-
-(defun term/zmx/create-right ()
-  "Create a fresh persistent zmx terminal in a right-side split."
-  (interactive)
-  (term/zmx/create-in-split my/right-split-action))
-
-(defun term/zmx/create-below ()
-  "Create a fresh persistent zmx terminal in a below split."
-  (interactive)
-  (term/zmx/create-in-split my/below-split-action))
-
-(defvar my/annotations nil
+(defvar review/annotations nil
   "Queued source annotations awaiting explicit target selection.")
 
-(defvar my/annotation-next-id 0
+(defvar review/annotation-next-id 0
   "Next session-local identifier for queued source annotations.")
 
 (defun review/add-region (begin end annotation)
@@ -6515,14 +9196,15 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
              (read-string "Annotation: "))
      (user-error "Select a region to annotate")))
   (push (list :source (or buffer-file-name (buffer-name))
-              :id (cl-incf my/annotation-next-id)
+              :buffer (unless buffer-file-name (current-buffer))
+              :id (cl-incf review/annotation-next-id)
               :start-line (line-number-at-pos begin t)
               :end-line (line-number-at-pos (max begin (1- end)) t)
               :mode major-mode
               :annotation annotation
               :text (buffer-substring-no-properties begin end))
-        my/annotations)
-  (message "Queued annotation %d" (length my/annotations)))
+        review/annotations)
+  (message "Queued annotation %d" (length review/annotations)))
 
 (defun review/add-hunk (annotation)
   "Queue the current diff-hl hunk with ANNOTATION."
@@ -6545,25 +9227,31 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
                 (setq patch
                       (buffer-substring-no-properties (point) hunk-end))))))))
     (push (list :source (or buffer-file-name (buffer-name))
-                :id (cl-incf my/annotation-next-id)
+                :buffer (unless buffer-file-name (current-buffer))
+                :id (cl-incf review/annotation-next-id)
                 :start-line (line-number-at-pos begin t)
                 :end-line (line-number-at-pos (max begin (1- end)) t)
                 :mode major-mode
                 :annotation annotation
                 :patch patch
                 :text text)
-          my/annotations)
-    (message "Queued annotation %d" (length my/annotations))))
+          review/annotations)
+    (message "Queued annotation %d" (length review/annotations))))
 
 (defun review/send-all (request)
   "Send queued annotations with optional overall REQUEST."
   (interactive (list (read-string "Overall request (optional): ")))
-  (unless my/annotations
+  (review/send-items (reverse review/annotations) request))
+
+(defun review/send-items (items request)
+  "Send captured ITEMS as one payload and remove delivered IDs on success."
+  (unless items
     (user-error "No annotations are queued"))
-  (let ((prompt "# Review annotations\n"))
+  (let ((prompt "# Review annotations\n")
+        (ids (mapcar (lambda (item) (plist-get item :id)) items)))
     (unless (string-empty-p request)
       (setq prompt (concat prompt "\n## Overall request\n\n" request "\n")))
-    (dolist (item (reverse my/annotations))
+    (dolist (item items)
       (let ((patch (plist-get item :patch))
             (text (plist-get item :text))
             (language (string-remove-suffix
@@ -6599,20 +9287,25 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
             (when (string= language "diff")
               (setq prompt (concat prompt "\n")))))))
     (send/text prompt)
-    (setq my/annotations nil)))
+    (setq review/annotations
+          (seq-remove (lambda (item) (memq (plist-get item :id) ids))
+                      review/annotations))
+    (when-let* ((buffer (get-buffer review/annotations-buffer-name)))
+      (with-current-buffer buffer
+        (review/refresh)))))
 
 (define-derived-mode review/mode special-mode "Review Annotations"
   "Major mode for reviewing queued source annotations.")
 
-(defconst my/annotations-buffer-name "*Review Annotations*"
+(defconst review/annotations-buffer-name "*Review Annotations*"
   "Buffer name for the annotation review queue.")
 
 (defun review/render ()
-  "Render `my/annotations' in the current review buffer."
+  "Render `review/annotations' in the current review buffer."
   (let ((inhibit-read-only t))
     (erase-buffer)
-    (if my/annotations
-        (dolist (item (reverse my/annotations))
+    (if review/annotations
+        (dolist (item (reverse review/annotations))
           (let ((begin (point))
                 (patch (plist-get item :patch)))
             (insert (format "[%s] %s:%d-%d queued\n"
@@ -6632,9 +9325,34 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
 
 (defun review/annotation-at-point ()
   "Return the queued annotation rendered at point."
-  (let ((id (get-text-property (point) 'my/annotation-id)))
-    (or (cl-find id my/annotations :key (lambda (item) (plist-get item :id)))
-        (user-error "No annotation at point"))))
+  (review/require-annotation (get-text-property (point) 'my/annotation-id)))
+
+(defun review/require-annotation (id)
+  "Return the current queue item with ID."
+  (or (cl-find id review/annotations :key (lambda (item) (plist-get item :id)))
+      (user-error "Annotation %s is unavailable" (or id "at point"))))
+
+(defun review/rows ()
+  "Return Collect rows in annotation queue order."
+  (cl-loop for item in (reverse review/annotations)
+           for id = (plist-get item :id)
+           collect (cons (format "[%s] %s:%d-%d %s"
+                                 id (plist-get item :source)
+                                 (plist-get item :start-line)
+                                 (plist-get item :end-line)
+                                 (car (split-string (plist-get item :annotation) "\n")))
+                         id)))
+
+(defun review/read-annotation ()
+  "Return the ID at point in the review view or select a queued annotation."
+  (if (derived-mode-p 'review/mode)
+      (plist-get (review/annotation-at-point) :id)
+    (picker/read-source 'review/annotation "Annotation: " #'review/rows)))
+
+(defun review/collect ()
+  "Collect the current annotation queue by annotation ID."
+  (interactive)
+  (collect/show 'review/annotation #'review/visit #'review/rows))
 
 (defun review/next ()
   "Move to the next annotation in the review queue."
@@ -6668,54 +9386,101 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
         (goto-char result)
       (user-error "No previous annotation"))))
 
-(defun review/visit ()
-  "Visit the source location for the annotation at point."
-  (interactive)
-  (let* ((item (review/annotation-at-point))
-         (source (plist-get item :source))
-         (buffer (get-buffer source)))
+(defun review/visit (targets)
+  "Visit the captured source for the selected annotation."
+  (interactive (list (review/read-annotation)))
+  (let* ((ids (collect/resolve-targets targets))
+         (item (review/require-annotation (car ids)))
+         (buffer (plist-get item :buffer))
+         (source (plist-get item :source)))
+    (when (cdr ids)
+      (user-error "Visit requires one annotation"))
     (if buffer
-        (pop-to-buffer buffer)
+        (progn
+          (unless (buffer-live-p buffer)
+            (user-error "Source buffer %s is unavailable" source))
+          (pop-to-buffer buffer))
       (find-file source))
+    (widen)
     (goto-char (point-min))
     (forward-line (1- (plist-get item :start-line)))))
 
-(defun review/edit ()
-  "Edit the note for the annotation at point."
-  (interactive)
-  (let ((item (review/annotation-at-point)))
-    (setf (plist-get item :annotation)
-          (read-string "Annotation: " (plist-get item :annotation)))
-    (review/refresh)))
+(defun review/edit (targets)
+  "Edit the note for the selected annotation."
+  (interactive (list (review/read-annotation)))
+  (let* ((ids (collect/resolve-targets targets))
+         (item (review/require-annotation (car ids))))
+    (when (cdr ids)
+      (user-error "Edit requires one annotation"))
+    (let ((note (read-string "Annotation: " (plist-get item :annotation))))
+      (setf (plist-get (review/require-annotation (car ids)) :annotation) note))
+    (when-let* ((buffer (get-buffer review/annotations-buffer-name)))
+      (with-current-buffer buffer
+        (review/refresh)))))
 
-(defun review/delete ()
-  "Delete the annotation at point from the queue."
-  (interactive)
-  (let ((item (review/annotation-at-point)))
-    (setq my/annotations (delq item my/annotations))
-    (review/render)
-    (message "Deleted annotation")))
+(defun review/delete (targets)
+  "Delete selected annotations from the queue."
+  (interactive (list (review/read-annotation)))
+  (let ((items (mapcar #'review/require-annotation
+                       (collect/resolve-targets targets))))
+    (setq review/annotations (seq-remove (lambda (item) (memq item items)) review/annotations))
+    (when-let* ((buffer (get-buffer review/annotations-buffer-name)))
+      (with-current-buffer buffer
+        (review/refresh)))
+    (message "Deleted %d annotation(s)" (length items))))
+
+(defun review/delete-marked (targets)
+  "Delete the explicitly marked annotations."
+  (interactive (list (collect/marked-targets)))
+  (review/delete targets))
+
+(defun review/send-marked (targets)
+  "Send the marked annotations in collection order."
+  (interactive (list (collect/marked-targets)))
+  (unless (or (collect/explicitly-marked-p targets)
+              (seq-every-p #'integerp (ensure-list targets)))
+    (user-error "Mark annotations first with m"))
+  (let ((items (mapcar #'review/require-annotation
+                       (collect/resolve-targets targets))))
+    (unless items
+      (user-error "Mark annotations first with m"))
+    (review/send-items items (read-string "Overall request (optional): "))))
+
+(defun review/copy-identifier (targets &optional field)
+  "Copy annotation IDs or captured source locations for TARGETS."
+  (interactive (list (review/read-annotation)))
+  (let ((field (collect/read-copy-field field "Copy annotation field: " '("id" "source") "id")))
+    (collect/copy-strings
+     (mapcar (lambda (id)
+               (let ((item (review/require-annotation id)))
+                 (pcase field
+                   ("id" (number-to-string id))
+                   ("source" (format "%s:%d-%d"
+                                     (plist-get item :source)
+                                     (plist-get item :start-line)
+                                     (plist-get item :end-line))))))
+             (collect/resolve-targets targets)))))
 
 (defun review/refresh ()
   "Refresh the review queue while preserving the current annotation."
   (interactive)
-  (let ((id (plist-get (review/annotation-at-point) :id)))
+  (let ((id (get-text-property (point) 'my/annotation-id)))
     (review/render)
-    (while (and (< (point) (point-max))
-                (not (equal (get-text-property (point) 'my/annotation-id) id)))
-      (goto-char (next-single-property-change
-                  (point) 'my/annotation-id nil (point-max))))))
+    (when (and id (cl-find id review/annotations :key (lambda (item) (plist-get item :id))))
+      (while (and (< (point) (point-max))
+                  (not (equal (get-text-property (point) 'my/annotation-id) id)))
+        (goto-char (next-single-property-change
+                    (point) 'my/annotation-id nil (point-max)))))))
 
 (defun review/send ()
   "Prompt for an overall request and explicitly send the review queue."
   (interactive)
-  (call-interactively #'review/send-all)
-  (review/render))
+  (call-interactively #'review/send-all))
 
 (defun picker/review/list ()
   "Display the queued source annotations for review."
   (interactive)
-  (let ((buffer (get-buffer-create my/annotations-buffer-name)))
+  (let ((buffer (get-buffer-create review/annotations-buffer-name)))
     (with-current-buffer buffer
       (unless (derived-mode-p 'review/mode)
         (review/mode))
@@ -6730,53 +9495,26 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
 (keymap-set review/mode-map "g" #'review/refresh)
 (keymap-set review/mode-map "s" #'review/send)
 (keymap-set review/mode-map "q" #'quit-window)
-(setopt tab-bar-new-tab-choice #'project/open-index-terminal)
-(defun term/run-project-command ()
-  "Select and run a catalogued task at the current project root."
-  (interactive)
-  (let* ((project (project-current t))
-         (root (project-root project))
-         labels)
-    (unless (funcall (get 'my/project-commands 'safe-local-variable)
-                     my/project-commands)
-      (user-error "Project catalog must contain nonempty string pairs"))
-    (setq labels (mapcar #'car my/project-commands))
-    (unless (and (assoc "Compile" my/project-commands)
-                 (assoc "Test" my/project-commands))
-      (user-error "Project catalog must define Compile and Test"))
-    (when (not (= (length labels) (length (delete-dups (copy-sequence labels)))))
-      (user-error "Project catalog contains duplicate task labels"))
-    (let* ((catalog
-            (append
-             (list (assoc "Compile" my/project-commands)
-                   (assoc "Test" my/project-commands)
-                   (or (assoc "Check" my/project-commands)
-                       '("Check" . "./run.py check"))
-                   (or (assoc "Fix" my/project-commands)
-                       '("Fix" . "./run.py check --fix")))
-             (seq-remove
-              (lambda (entry)
-                (member (car entry) '("Compile" "Test" "Check" "Fix")))
-              my/project-commands)))
-           (table
-            (completion-table-with-metadata
-             catalog '((display-sort-function . identity)
-                       (cycle-sort-function . identity))))
-           (label (completing-read "Project task: " table nil t
-                                   nil nil "Compile"))
-           (command (cdr (assoc label catalog)))
-           (default-directory root)
-           (compile-command command)
-           (ghostel-compile-buffer-name
-            (format "*ghostel-compile: %s %s*" (project-name project) label)))
-      (ghostel-compile command))))
+(keymap-set review/mode-map "C-q" #'review/collect)
+(keymap-set review/mode-map "C-c w" #'review/copy-identifier)
 
-(defun term/ghostel/send-control-b ()
-  "Send a literal Ctrl-B to the terminal."
-  (interactive)
-  (ghostel-send-key "b" "ctrl"))
+(evil-define-key* '(normal visual) review/mode-map
+  (kbd "RET") #'review/visit
+  (kbd "C-q") #'review/collect
+  (kbd "C-c w") #'review/copy-identifier)
 
-;;; Codex
+(defvar-keymap review/annotation-map
+  "o" #'review/visit
+  "e" #'review/edit
+  "d" #'review/delete-marked
+  "s" #'review/send-marked
+  "w" #'review/copy-identifier)
+
+(collect/register-actions 'review/annotation 'review/annotation-map
+                          #'review/visit #'review/edit #'review/delete-marked
+                          #'review/send-marked #'review/copy-identifier)
+
+;; SECTION: Codex
 
 (defun ai/codex/open ()
   "Launch or focus Codex in the selected checkout or current project."
@@ -6788,39 +9526,40 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
     (send/target/remember target)
     (term/ghostel/resume-input)))
 
-;;; Global and leader bindings
+;; SECTION: Global and leader bindings
 
 (global-set-key [kp-delete] #'delete-word)
 (global-set-key (kbd "s-c") #'edit/copy-region-or-line)
 (global-set-key (kbd "s-x") #'edit/cut-region-or-line)
 (global-set-key (kbd "s-v") #'yank)
+
 (global-set-key (kbd "s-s") #'save-buffer)
+(global-set-key (kbd "C-x C-f") #'picker/file/hierarchical/list)
+
 (global-set-key (kbd "s-j") #'term/zmx/toggle-for-directory)
 (global-set-key (kbd "s-J") #'term/ghostel/toggle-for-project-tab)
+
 (global-set-key (kbd "s-a") #'ai/codex/open)
-(global-set-key (kbd "C-x C-f") #'picker/file/hierarchical/list)
+
 (global-set-key (kbd "C-=") #'view/font/increase)
 (global-set-key (kbd "C--") #'view/font/decrease)
 (global-set-key (kbd "C-0") #'view/font/reset)
+
 (global-set-key (kbd "C-x C") #'config/open)
 (global-set-key (kbd "C-x R") #'config/reload)
 (global-set-key (kbd "C-c C-c") #'eval-region)
+
 (global-set-key (kbd "s-9") #'tab/select-ninth)
 (global-set-key (kbd "s-}") #'tab-bar-switch-to-next-tab)
 (global-set-key (kbd "s-{") #'tab-bar-switch-to-prev-tab)
 (global-set-key (kbd "s-t") #'tab-bar-new-tab)
-(global-set-key (kbd "s-w") #'tab-bar-close-tab)
+(global-set-key (kbd "s-w") #'tab/delete)
 
 (evil-define-key '(normal visual insert) 'global
   (kbd "C-s") #'search/incremental)
 
-(defvar my/leader-map nil
-  "Leader map shared by Evil normal and visual states.")
-
-(setq my/leader-map (make-sparse-keymap))
-
 (dolist (prefix '("a" "b" "c" "d" "f" "g" "h" "n" "o" "p" "q" "r" "s" "t" "w" "w t" "W" "T"))
-  (keymap-set my/leader-map prefix (make-sparse-keymap)))
+  (keymap-set leader/map prefix (make-sparse-keymap)))
 
 (dolist
     (binding
@@ -6828,32 +9567,52 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("b ," . picker/buffer/context/list)
        ("." . picker/buffer/open/list)
        ("b ." . picker/buffer/open/list)
-       ("RET" . search/toggle-evil-highlighting)
-       ("s RET" . search/toggle-evil-highlighting)
-       ("/" . picker/line/list)
-       ("?" . picker/isearch-history/list)
-       ("m" . picker/mark/list)
-       ("j" . picker/jumplist/list)
-       ("l" . display-line-numbers-mode)
+       ("b b" . picker/buffer/list)
+       ("b l" . picker/buffer/list)
+       ("b p" . picker/buffer/project/list)
+       ("b c" . buffer/create)
+       ("b u" . buffer/rename)
+       ("b s" . buffer/save)
+       ("b k" . buffer/delete)
+       ("b y" . buffer/copy-identifier)
+       ("b Y" . buffer/copy-file-name-relative-to-directory)
+       ("b P" . buffer/copy-file-name-relative-to-project)
+       ("b B" . picker/buffer/menu)
+
        ("p o" . project/open)
        ("p c" . project/create)
+       ("p l" . picker/project/list)
+       ("p R" . project/restore)
+       ("p N" . project/notes/initialize)
+       ("p y" . project/copy-identifier)
        ("p a" . project/remember)
        ("p u" . project/forget)
+       ("p O" . picker/project/remembered/list)
        ("p e" . project/open-overview)
        ("p r" . project/rename)
        ("p d" . project/delete-code)
        ("p D" . project/delete-notes)
-       ("p w" . worktree/open)
-       ("W o" . worktree/open)
-       ("p b" . worktree/create)
-       ("W c" . worktree/create)
        ("p i" . project/open-index-terminal)
        ("p h" . project/archive)
        ("p H" . picker/project/archive/list)
        ("p L" . picker/project/archive/list)
        ("p x" . project/delete-code-and-notes)
+       ("p X" . project/delete-legacy-directories)
+
+       ("p w" . worktree/open)
+       ("W o" . worktree/open)
+       ("p b" . worktree/create)
+       ("W c" . worktree/create)
+       ("W l" . picker/worktree/list)
+       ("W r" . worktree/move)
+       ("W d" . worktree/delete)
+       ("W y" . worktree/copy-identifier)
+
        ("n o" . note/open)
        ("n c" . note/create)
+       ("n l" . picker/note/list)
+       ("n R" . note/restore)
+       ("n y" . note/copy-identifier)
        ("n r" . note/rename)
        ("n d" . note/delete)
        ("n s" . note/search)
@@ -6861,45 +9620,86 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("n h" . note/archive)
        ("n H" . picker/note/archive/list)
        ("n L" . picker/note/archive/list)
+       ("o I" . note/inbox/create)
+       ("n I" . note/inbox/create)
+       ("o R" . note/refile)
+       ("n m" . note/refile)
+
+       ("i" . note/roam/insert-link)
+       ("n i" . note/roam/insert-link)
+       ("o i" . note/roam/insert-link)
+       ("n Y" . note/roam/copy-identifier)
+       ("n n" . note/roam/create)
+       ("n E" . note/roam/edit)
+       ("n D" . note/roam/delete)
+       ("n A" . note/roam/activate-store)
+       ("o F" . picker/roam/list)
+       ("n f" . picker/roam/list)
+       ("n v" . picker/roam/list)
+       ("n F" . picker/roam/shared/list)
+
        ("t o" . task/open)
-       ("t c" . task/create)
-       ("t r" . task/rename)
        ("t e" . task/open)
+       ("t c" . task/create)
+       ("t l" . picker/task/list)
+       ("t R" . task/restore)
+       ("t y" . task/copy-identifier)
+       ("t r" . task/rename)
        ("t d" . task/delete)
        ("t s" . task/set-state)
        ("t a" . org-agenda)
+       ("o a" . org-agenda)
        ("t h" . task/archive)
        ("t H" . picker/task/archive/list)
        ("t L" . picker/task/archive/list)
+
        ("x" . org-capture)
+       ("o c" . org-capture)
        ("n z" . org/toggle-subtree-narrowing)
        ("o z" . org/toggle-subtree-narrowing)
        ("e" . org-set-effort)
        ("o e" . org-set-effort)
-       ("i" . note/roam/insert-link)
-       ("n i" . note/roam/insert-link)
+       ("o t" . org-set-tags-command)
+       ("o r" . org-table-recalculate-buffer-tables)
+       ("o v" . markdown-table-wrap-pretty-toggle)
+       ("o j" . org/journal/open)
+       ("o w" . org/reflections/open)
+       ("o l" . org/life/open)
+       ("o RET" . org-babel-execute-src-block)
+
+       ("o b" . org-ref-insert-cite-link)
+       ("o p" . org-ref-open-pdf-at-point)
+       ("o u" . org-ref-open-url-at-point)
+       ("o S" . gscholar-bibtex)
+       ("o y" . citation/copy-identifier)
+
        ("Z" . view/writing/enter)
        ("w Z" . view/writing/enter)
        ("z" . view/writing/enter-without-zoom)
        ("w V" . view/writing/enter-without-zoom)
        ("v" . view/writing/exit)
        ("w c" . view/writing/exit)
+       ("w O" . view/writing/center-buffer)
+       ("w +" . view/font/increase)
+       ("w -" . view/font/decrease)
+       ("w 0" . view/font/reset)
+
        ("f f" . picker/file/project/list)
        ("f F" . picker/file/root/list)
        ("f p" . picker/file/list)
        ("f l" . picker/file/list)
+       ("f c" . file/create)
+       ("f u" . file/rename)
+       ("f k" . file/delete)
        ("f P" . picker/file/menu)
        ("f D" . picker/file/directory/list)
        ("f h" . picker/file/hierarchical/list)
-       ("f y" . buffer/copy-file-name)
-       ("b y" . buffer/copy-file-name)
+       ("f y" . file/copy-identifier)
        ("f r" . buffer/use-project-root)
        ("f d" . buffer/use-file-directory)
        ("f R" . picker/file/remote/list)
        ("f o" . picker/file/recent/list)
-       ("b b" . picker/buffer/list)
-       ("b l" . picker/buffer/list)
-       ("b B" . picker/buffer/menu)
+
        ("w h" . evil-window-left)
        ("w j" . evil-window-down)
        ("w k" . evil-window-up)
@@ -6912,18 +9712,34 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("w J" . evil-window-increase-height)
        ("w K" . evil-window-decrease-height)
        ("w L" . evil-window-increase-width)
-       ("w q" . delete-window)
+       ("w q" . window/delete)
+       ("w b" . picker/window/list)
+       ("w y" . window/copy-identifier)
        ("w x" . window-swap-states)
+       ("w {" . window/swap-previous)
+       ("w }" . window/swap-next)
        ("w =" . balance-windows)
        ("w |" . maximize-window)
        ("w z" . delete-other-windows)
+       ("w f" . window/toggle-zoom)
        ("w u" . winner-undo)
        ("w r" . winner-redo)
+
        ("w t c" . tab-bar-new-tab)
        ("T c" . tab-bar-new-tab)
-       ("w t q" . tab-bar-close-tab)
+       ("w t q" . tab/delete)
+       ("T d" . tab/delete)
+       ("T l" . picker/tab/list)
+       ("T o" . tab/open)
+       ("T r" . tab/rename)
+       ("T y" . tab/copy-identifier)
+       ("T 9" . tab/select-ninth)
        ("w t [" . tab-bar-switch-to-prev-tab)
        ("w t ]" . tab-bar-switch-to-next-tab)
+
+       ("RET" . search/toggle-evil-highlighting)
+       ("s RET" . search/toggle-evil-highlighting)
+       ("/" . picker/line/list)
        ("s l" . picker/line/list)
        ("s L" . picker/line/menu)
        ("s b" . picker/line/multi-buffer/list)
@@ -6932,13 +9748,23 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("s G" . search/rg/menu)
        ("s w" . search/rg/region-or-symbol)
        ("s W" . search/rg/menu)
+       ("?" . picker/isearch-history/list)
        ("s h" . picker/isearch-history/list)
+       ("s y" . search/copy-identifier)
+
        ("s c" . picker/command/list)
        ("s k" . picker/kill-ring/list)
        ("s s" . picker/imenu/list)
+       ("m" . picker/mark/list)
+       ("s m" . picker/mark/list)
+       ("j" . picker/jumplist/list)
+       ("s j" . picker/jumplist/list)
+
        ("s p" . completion-preview-mode)
        ("s v" . completion/toggle-stack)
        ("s V" . completion/stack-menu)
+       ("s C" . completion/set-stack)
+
        ("s S" . xref-find-apropos)
        ("s d" . xref-find-definitions)
        ("s D" . eglot-find-declaration)
@@ -6949,19 +9775,19 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("c I" . code/call/incoming)
        ("s O" . code/call/outgoing)
        ("c O" . code/call/outgoing)
-       ("s H" . describe-face)
-       ("s m" . picker/mark/list)
-       ("s j" . picker/jumplist/list)
        ("c f" . eglot-format)
+       ("c l" . eglot)
        ("c r" . eglot-rename)
        ("c a" . eglot-code-actions)
        ("c h" . eldoc-doc-buffer)
        ("c i" . eglot-inlay-hints-mode)
+
        ("d p" . flymake-goto-prev-error)
        ("d n" . flymake-goto-next-error)
        ("d f" . flymake-show-buffer-diagnostics)
        ("d l" . flymake-show-project-diagnostics)
        ("d D" . dape)
+
        ("g g" . git/status)
        ("g p" . diff-hl-show-hunk)
        ("g s" . diff-hl-stage-current-hunk)
@@ -6970,10 +9796,20 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("r h" . review/add-hunk)
        ("g h" . diff-hl-mode)
        ("g H" . global-diff-hl-mode)
+
        ("a a" . ai/codex/open)
+
        ("q p" . term/ghostel/open-project)
        ("q t" . term/zmx/open-project)
        ("q l" . picker/term/zmx/list)
+       ("q L" . term/zmx/collect)
+       ("q G" . picker/term/ghostel/list)
+       ("q n" . term/zmx/create)
+       ("q d" . term/zmx/delete)
+       ("q D" . term/ghostel/stop)
+       ("q u" . term/ghostel/rename-buffer)
+       ("q y" . term/zmx/copy-identifier)
+       ("q Y" . term/ghostel/copy-identifier)
        ("q h" . term-sessions-history)
        ("q o" . term-sessions-store-org-link)
        ("q c" . term/run-project-command)
@@ -6981,23 +9817,15 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("q R" . send/region-or-buffer)
        ("q g" . term/ghostel/create-in-split)
        ("q z" . term/zmx/open-in-split)
+       ("q j" . term/zmx/toggle-for-directory)
+       ("q J" . term/ghostel/toggle-for-project-tab)
+
        ("r s" . review/send-all)
        ("r v" . picker/review/list)
        ("r l" . picker/review/list)
-       ("o a" . org-agenda)
-       ("o c" . org-capture)
-       ("o i" . note/roam/insert-link)
-       ("o I" . note/inbox/create)
-       ("n I" . note/inbox/create)
-       ("o F" . picker/roam/list)
-       ("n f" . picker/roam/list)
-       ("n v" . picker/roam/list)
-       ("o t" . org-set-tags-command)
-       ("o r" . org-table-recalculate-buffer-tables)
-       ("o R" . note/refile)
-       ("n m" . note/refile)
-       ("o v" . markdown-table-wrap-pretty-toggle)
-       ("o RET" . org-babel-execute-src-block)
+       ("r L" . review/collect)
+       ("r y" . review/copy-identifier)
+
        ("h o" . customize)
        ("h h" . info)
        ("h m" . man)
@@ -7007,92 +9835,53 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
        ("h k" . describe-key)
        ("h R" . config/reload)
        ("h E" . config/open)
-       ("w +" . view/font/increase)
-       ("w -" . view/font/decrease)
-       ("w 0" . view/font/reset)
-       ("w O" . view/writing/center-buffer)
-       ("w f" . window/toggle-zoom)
-       ("w {" . window/swap-previous)
-       ("w }" . window/swap-next)
-       ("s C" . completion/set-stack)
-       ("p O" . picker/project/remembered/list)
-       ("p X" . project/delete-legacy-directories)
-       ("n F" . picker/roam/shared/list)
-       ("q j" . term/zmx/toggle-for-directory)
-       ("q J" . term/ghostel/toggle-for-project-tab)
-       ("T 9" . tab/select-ninth)
-       ("h l" . display-line-numbers-mode)))
-  (keymap-set my/leader-map (car binding) (cdr binding)))
+       ("l" . display-line-numbers-mode)
+       ("h l" . display-line-numbers-mode)
+       ("s H" . describe-face)))
+  (keymap-set leader/map (car binding) (cdr binding)))
 
-(defvar my/editor-window-map nil
-  "Window prefix map for Evil Normal and Visual states.")
+(dolist (map (list window/editor-map window/terminal-map))
+  (set-keymap-parent map (keymap-lookup leader/map "w"))
+  (keymap-set map "v" #'term/zmx/create-right)
+  (keymap-set map "%" #'term/zmx/create-right)
+  (keymap-set map "s" #'term/zmx/create-below)
+  (keymap-set map "\"" #'term/zmx/create-below)
+  (keymap-set map "z" #'window/toggle-zoom))
+(keymap-set window/editor-map "C-b" #'evil-scroll-page-up)
+(keymap-set window/terminal-map "C-b" #'term/ghostel/send-control-b)
 
-(setq my/editor-window-map (make-sparse-keymap))
-(set-keymap-parent my/editor-window-map
-                   (keymap-lookup my/leader-map "w"))
-(keymap-set my/editor-window-map "C-b" #'evil-scroll-page-up)
-(keymap-set my/editor-window-map "v" #'term/zmx/create-right)
-(keymap-set my/editor-window-map "%" #'term/zmx/create-right)
-(keymap-set my/editor-window-map "s" #'term/zmx/create-below)
-(keymap-set my/editor-window-map "\"" #'term/zmx/create-below)
-(keymap-set my/editor-window-map "z" #'window/toggle-zoom)
-
-(defvar my/terminal-window-map nil
-  "Window prefix map for terminal input in Evil Insert state.")
-
-(setq my/terminal-window-map (make-sparse-keymap))
-(set-keymap-parent my/terminal-window-map
-                   (keymap-lookup my/leader-map "w"))
-(keymap-set my/terminal-window-map "C-b" #'term/ghostel/send-control-b)
-(keymap-set my/terminal-window-map "v" #'term/zmx/create-right)
-(keymap-set my/terminal-window-map "%" #'term/zmx/create-right)
-(keymap-set my/terminal-window-map "s" #'term/zmx/create-below)
-(keymap-set my/terminal-window-map "\"" #'term/zmx/create-below)
-(keymap-set my/terminal-window-map "z" #'window/toggle-zoom)
-
-(with-eval-after-load 'evil-ghostel
-  (keymap-set ghostel-char-mode-map "C-b" my/terminal-window-map)
-  (keymap-set my/ghostel-command-mode-map "C-b" my/editor-window-map)
-  (keymap-set my/ghostel-command-mode-map "M-SPC" my/leader-map)
-  (evil-define-key* 'insert evil-ghostel-mode-map
-    (kbd "C-b") my/terminal-window-map
-    (kbd "M-SPC") my/leader-map)
-  (evil-define-key* 'normal evil-ghostel-mode-map
-    (kbd "C-b") my/editor-window-map
-    (kbd "M-SPC") my/leader-map))
-
-(defvar my/normal-leader-map nil
+(defvar leader/normal-map nil
   "Leader map for Evil normal state.")
-(defvar my/visual-leader-map nil
+(defvar leader/visual-map nil
   "Leader map for Evil visual state.")
-(defvar my/visual-review-map nil
+(defvar review/visual-map nil
   "Review leader map for Evil visual state.")
 
-(setq my/normal-leader-map (make-sparse-keymap)
-      my/visual-leader-map (make-sparse-keymap)
-      my/visual-review-map (make-sparse-keymap))
+(setq leader/normal-map (make-sparse-keymap)
+      leader/visual-map (make-sparse-keymap)
+      review/visual-map (make-sparse-keymap))
 
-(set-keymap-parent my/normal-leader-map my/leader-map)
-(set-keymap-parent my/visual-leader-map my/leader-map)
-(set-keymap-parent my/visual-review-map (keymap-lookup my/leader-map "r"))
-(keymap-set my/visual-review-map "a" #'review/add-region)
-(keymap-set my/visual-leader-map "r" my/visual-review-map)
-(defvar my/visual-buffer-map (make-sparse-keymap))
-(set-keymap-parent my/visual-buffer-map (keymap-lookup my/leader-map "b"))
-(keymap-set my/visual-buffer-map "R" #'buffer/copy-region-to-scratch)
-(keymap-set my/visual-leader-map "b" my/visual-buffer-map)
-(evil-define-key 'normal 'global (kbd "SPC") my/normal-leader-map)
-(evil-define-key 'visual 'global (kbd "SPC") my/visual-leader-map)
+(set-keymap-parent leader/normal-map leader/map)
+(set-keymap-parent leader/visual-map leader/map)
+(set-keymap-parent review/visual-map (keymap-lookup leader/map "r"))
+(keymap-set review/visual-map "a" #'review/add-region)
+(keymap-set leader/visual-map "r" review/visual-map)
+(defvar buffer/visual-map (make-sparse-keymap))
+(set-keymap-parent buffer/visual-map (keymap-lookup leader/map "b"))
+(keymap-set buffer/visual-map "R" #'buffer/copy-region-to-scratch)
+(keymap-set leader/visual-map "b" buffer/visual-map)
+(evil-define-key 'normal 'global (kbd "SPC") leader/normal-map)
+(evil-define-key 'visual 'global (kbd "SPC") leader/visual-map)
 (evil-define-key '(normal visual) 'global
-  (kbd "C-b") my/editor-window-map)
+  (kbd "C-b") window/editor-map)
 
 (defvar magit-mode-map)
-(evil-define-key 'normal magit-mode-map (kbd "SPC") my/normal-leader-map)
-(evil-define-key 'visual magit-mode-map (kbd "SPC") my/visual-leader-map)
+(evil-define-key 'normal magit-mode-map (kbd "SPC") leader/normal-map)
+(evil-define-key 'visual magit-mode-map (kbd "SPC") leader/visual-map)
 
 (defvar dired-mode-map)
-(evil-define-key 'normal dired-mode-map (kbd "SPC") my/normal-leader-map)
-(evil-define-key 'visual dired-mode-map (kbd "SPC") my/visual-leader-map)
+(evil-define-key 'normal dired-mode-map (kbd "SPC") leader/normal-map)
+(evil-define-key 'visual dired-mode-map (kbd "SPC") leader/visual-map)
 
 (evil-define-key '(normal visual) 'global
   (kbd "C-p") #'picker/file/list
@@ -7102,78 +9891,54 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
 (evil-define-key 'visual 'global
   (kbd "C-c C-r") #'send/region-or-buffer)
 
-(evil-define-key '(normal visual insert) org-mode-map
-  (kbd "C-c C-c") #'org-ctrl-c-ctrl-c
-  (kbd "C-c C-t") #'org-todo
-  (kbd "C-c C-o") #'org-open-at-point)
-(evil-define-key '(normal visual) org-mode-map
-  (kbd "SPC o C") #'org/datetree/copy-subtree
-  (kbd "SPC o D") #'org/datetree/refile-subtree
-  (kbd "SPC o J") #'org/journal/refile-subtree)
-(with-eval-after-load 'org-capture
-  (evil-define-key '(normal visual insert) org-capture-mode-map
-    (kbd "C-c C-c") #'org-capture-finalize
-    (kbd "C-c C-k") #'org-capture-kill))
-
-(with-eval-after-load 'which-key
+(use-package which-key
+  :init (which-key-mode 1)
+  :diminish which-key-mode
+  :config
+  (setq which-key-idle-delay 1)
   (which-key-add-keymap-based-replacements
-    my/visual-leader-map "r" (cons "review" my/visual-review-map))
+    leader/visual-map "r" (cons "review" review/visual-map))
   (which-key-add-keymap-based-replacements
-    my/terminal-window-map
+    window/terminal-map
     "C-b" "send Ctrl-B"
     "v" "new zmx right"
     "%" "new zmx right"
     "s" "new zmx below"
     "\"" "new zmx below")
-  (unless my/completion-stack-which-key-configured
+  (unless completion/which-key-configured
     (which-key-add-key-based-replacements
       "SPC s v" #'completion/describe-stack-binding
       "SPC s V" '("completion stack menu" . completion/stack-menu))
-    (setq my/completion-stack-which-key-configured t))
+    (setq completion/which-key-configured t))
   (which-key-add-keymap-based-replacements
-    my/leader-map
-    "a" "Codex"
+    leader/map
     "," "project/directory buffers"
     "." "all buffers"
     "b" "buffers"
-    "c" "code"
-    "d" "diagnostics"
+    "b B" "buffer options menu"
+
+    "p" "projects"
+    "W" "worktrees"
+
+    "n" "notes"
+    "o I" "create shared inbox note"
+    "o R" "move Org note"
+    "o F" "find note (choose store)"
+
+    "t" "tasks"
+
+    "o" "org"
+    "o v" "toggle Markdown table view"
+
+    "Z" "zen mode"
+    "z" "zen mode no zoom"
+    "v" "code mode"
+
     "f" "files"
     "f p" "find file recursively"
     "f P" "configure recursive files"
     "f R" "connect to remote machine"
-    "b B" "buffer options menu"
-    "g" "git"
-    "g p" "preview hunk"
-    "g s" "stage hunk"
-    "g r" "revert hunk (confirm)"
-    "g a" "annotate hunk"
-    "g h" "toggle gutter markers"
-    "g H" "toggle gutter markers globally"
-    "h" "help"
-    "q" "terminals"
-    "q r" "replay region/buffer, or choose target"
-    "q R" "choose target for region/buffer"
-    "q g" "create Ghostel split target"
-    "q z" "open/create zmx split target"
-    "o" "org"
-    "o I" "create shared inbox note"
-    "o F" "find note (choose store)"
-    "o R" "move Org note"
-    "o v" "toggle Markdown table view"
-    "r" "review"
-    "r v" "view annotations"
-    "s" "search"
-    "s L" "line search options menu"
-    "s B" "multi-buffer line search options menu"
-    "s G" "ripgrep options menu"
-    "s W" "ripgrep options menu"
-    "p" "projects"
-    "n" "notes"
-    "t" "tasks"
-    "Z" "zen mode"
-    "z" "zen mode no zoom"
-    "v" "code mode"
+
     "w" "windows"
     "w v" "split right"
     "w %" "split right"
@@ -7183,20 +9948,58 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
     "w J" "increase height"
     "w K" "decrease height"
     "w L" "increase width"
+
     "w t" "tabs"
-    "W" "worktrees"
     "T" "tabs"
-    "a a" "open coding agent"))
 
-;;; Startup finalization
+    "s" "search"
+    "s L" "line search options menu"
+    "s B" "multi-buffer line search options menu"
+    "s G" "ripgrep options menu"
+    "s W" "ripgrep options menu"
 
-(require 'savehist)
-(add-to-list 'savehist-additional-variables 'search-ring)
-(add-to-list 'savehist-additional-variables 'regexp-search-ring)
-(add-to-list 'savehist-additional-variables 'my/completion-stack-saved)
-(savehist-mode 1)
+    "c" "code"
+    "d" "diagnostics"
+
+    "g" "git"
+    "g p" "preview hunk"
+    "g s" "stage hunk"
+    "g r" "revert hunk (confirm)"
+    "g a" "annotate hunk"
+    "g h" "toggle gutter markers"
+    "g H" "toggle gutter markers globally"
+
+    "a" "Codex"
+    "a a" "open coding agent"
+
+    "q" "terminals"
+    "q r" "replay region/buffer, or choose target"
+    "q R" "choose target for region/buffer"
+    "q g" "create Ghostel split target"
+    "q z" "open/create zmx split target"
+
+    "r" "review"
+    "r v" "view annotations"
+
+    "h" "help"))
+
+;; SECTION: Startup finalization
+
+(use-package savehist
+  :config
+  (add-to-list 'savehist-additional-variables 'search-ring)
+  (add-to-list 'savehist-additional-variables 'regexp-search-ring)
+  (add-to-list 'savehist-additional-variables 'completion/stack-saved)
+  (savehist-mode 1)
+  (when (boundp 'my/completion-stack-saved)
+    (unless completion/stack-saved
+      (setq completion/stack-saved (symbol-value 'my/completion-stack-saved)))
+    (makunbound 'my/completion-stack-saved)))
+
 (completion/set-stack
- (if (memq my/completion-stack-saved my/completion-stack-values)
-     my/completion-stack-saved
-   my/completion-stack-default))
-(recentf-mode 1)
+ (if (memq completion/stack-saved completion/stack-values)
+     completion/stack-saved
+   completion/stack-default))
+
+(use-package recentf
+  :config (recentf-mode 1))
