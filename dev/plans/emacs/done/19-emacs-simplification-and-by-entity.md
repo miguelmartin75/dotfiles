@@ -2,9 +2,67 @@
 
 ## Execution history
 
-Current classification: `partial`.
+Current classification is `done`.
 
-Phase 1 is in progress. No implementation commits yet.
+- Phase 1 consolidation is in [3ea3ed4](https://github.com/miguelmartin75/dotfiles/commit/3ea3ed4228a5b9785d8988f7f8f97adcdd8d723f).
+- Phase 2 and the copy, binding layout, and variable naming follow-ups are in
+  [de58f1c](https://github.com/miguelmartin75/dotfiles/commit/de58f1c74c44744e5eb8bcddf2c5420fd2d90026).
+  The integrated checks and final correctness review validated this revision.
+  The plan completion commit records the validation and is documentation only.
+- Phase 1 fresh-profile startup installed all direct dependencies and the
+  Ghostel native module. The pinned source files loaded with competing archive
+  and built-in copies present. Startup and reload preserved the init bytes.
+- Phase 2 resource operations are integrated. The guideline pass removed eight
+  lines and the semantic compression pass removed another 65. The first
+  correctness review led to fixes for sorted jump rows, remote path copying,
+  multiple opens, and mixed file and buffer rows. Batch probes passed for sorted
+  jump and tab copying, mixed rows, and ordered pane and tab opens. The live
+  loopback check passed for same-name local and TRAMP zmx sessions.
+- The second review found one P1 and three P2 issues. Native file Collect and
+  refresh now use the completion base, and native and Ivy file rows preserve
+  literal filenames. Project copy supports an unremembered active Git project
+  and copies remembered TRAMP paths without expanding them. Server startup
+  lives beside its settings. A separate probe found and verified the fix for
+  copy at point in a saved Virtual Dired listing.
+- The third review found one P2 issue. Native ripgrep Collect now uses the
+  literal filename for tilde-leading results in the snapshot and on refresh.
+- The fourth review found one P2 issue in file operation preflight. Equivalent
+  destinations now reject the batch before any file moves. Batch probes
+  passed with case-only names and symlinked parent directories. A live
+  loopback probe renamed a TRAMP file to a path containing spaces and `$`.
+- The fifth review found three P2 issues. Delayed package settings and maps
+  now use the owning `use-package` declaration. File operations bind the
+  native Dired state per batch. Batch checks passed with overwrite backups
+  enabled, after answering `all` for recursive deletion, and when copying
+  data succeeded but preserving its timestamp failed.
+- The sixth review found one P2 issue in package configuration ownership.
+  Evil-Ghostel uses one declaration with the shared keymaps created before
+  it can load. Its overlay checks passed on deferred load and reload. The
+  Org, Eglot, Markdown, Consult, and Embark settings use their owning
+  declarations.
+- The seventh review found two static search options in the shared completion
+  defaults. Evil and Ivy now set their own case behavior.
+- The eighth review found package settings for Ispell, Isearch, and line
+  numbering outside their declarations. Those settings, the built-in
+  major-mode defaults, and the TRAMP backup settings now sit with their
+  packages.
+- The ninth review found the Org Capture templates outside their declaration.
+  Templates, mode hooks, and capture bindings now use one declaration.
+- The copy keys, binding groups, and 66 entity variable names are integrated.
+  Savehist probes passed for fresh, former, invalid, and coexisting preferences.
+  A normal save wrote the entity name and retained the selected stack.
+- Integrated batch checks covered startup and reload, both completion stacks,
+  the leader command inventory, exact file and entity copies, marked actions,
+  Git and Org archive and restore, stale selections, and a child `emacsclient`
+  reaching a disposable `main` socket. Additional probes confirmed review
+  send order and queue retention on error or quit, plus duplicate file
+  destinations, cancellation, and partial failure reporting. The pinned
+  term-sessions suite passed 120 tests with `TZ=UTC`.
+- The final combined review found no P0 through P2 issues. Batch validation
+  exercised Emacs's clipboard hook. Graphical clipboard integration and
+  graphical frames remain unverified. The live profile's term-sessions
+  checkout is `13019c4`. Startup reports its mismatch with the declared
+  `0815dbe` pin. Disposable profiles used the pin.
 
 ## Complete target outline
 
@@ -280,10 +338,9 @@ enable their support modes.
 | `search-buffer-menu` | `picker/buffer/menu` | `b B` | Keep |
 | `select-context-buffer` | `picker/buffer/context/list` | `,` | Keep, add `b ,` |
 | `select-all-buffers` | `picker/buffer/open/list` | `.` | Keep, add `b .` |
-| `copy-current-file-path` (unprefixed) | `buffer/copy-file-name` | `f y` | Keep, add `b y` |
 | New | `buffer/copy-file-name-relative-to-directory` | No | `b Y` |
 | New | `buffer/copy-file-name-relative-to-project` | No | `b P` |
-| New | `buffer/copy-identifier` | No | `b I`, owned buffer action `w` |
+| New | `buffer/copy-identifier` | No | `b y`, owned buffer action `w` |
 | `set-default-directory-to-project-root` | `buffer/use-project-root` | `f r` | Keep |
 | `set-default-directory-to-current-file` | `buffer/use-file-directory` | `f d` | Keep |
 | `region-to-some-buffer` (unprefixed) | `buffer/copy-region-to-scratch` | No | Visual `b R` |
@@ -292,10 +349,6 @@ enable their support modes.
 | Native save operation | `buffer/save` or native command | `s-s` | Keep, add `b s`, collection `s` |
 | Native kill operation | `buffer/delete` | No owned key | `b k`, collection `d` |
 
-`buffer/copy-file-name` copies the full `buffer-file-name`, including its
-directory, to the kill ring, then reports `Copied file path: %s`. With no file,
-only report `Current buffer is not associated with a file.` and do not change
-the ring. It remains an interactive command on both `SPC f y` and `SPC b y`.
 The relative commands use the invoking buffer's `default-directory` or its
 active project checkout/root. Their bases and failure behavior are specified
 under Copying identifiers and file paths below.
@@ -333,6 +386,7 @@ under Copying identifiers and file paths below.
 | New | `file/rename` | Native/Embark actions available | `f u`, collection `r` |
 | New | `file/delete` | Native/Embark actions available | `f k`, collection `d` |
 | New | `file/copy` | Native/Dired actions available | Collection `c` |
+| `copy-current-file-path` (unprefixed) | `file/copy-identifier` | `f y` | `f y`, Dired `C-c w`, owned file action `w` |
 | New | `file/move` | Native/Dired actions available | Collection `m` after entering action menu |
 
 #### Search
@@ -549,6 +603,7 @@ link where the selected target supports them.
 | `annotations-refresh` | `review/refresh` | Review-local `g` | Keep |
 | `annotations-send` | `review/send` | Review-local `s` | Keep |
 | New | `review/collect` | No | `r L`, review-local `C-q` |
+| New | `review/copy-identifier` | No | `r y`, review-local `C-c w`, collection `w` |
 | New | `review/delete-marked` | No | Review collection `A d` |
 | New | `review/send-marked` | No | Review collection `A s` |
 
@@ -612,8 +667,8 @@ respect to projects, files, notes, IDs, sessions, and editor context.
 
 #### File-path copies
 
-- `buffer/copy-file-name` preserves the exact current `buffer-file-name` on
-  `f y` and `b y`.
+- `file/copy-identifier` on `f y` copies the exact visiting `buffer-file-name`
+  or the full file path at point in Dired. Dired also uses `C-c w`.
 - `buffer/copy-file-name-relative-to-directory` on `b Y` uses the invoking
   buffer's `default-directory`.
 - `buffer/copy-file-name-relative-to-project` on `b P` uses the root already
@@ -651,20 +706,20 @@ selection where the field applies. Native upstream view keys are preserved.
 | Managed note | `note/copy-identifier`, `n y` | Note file path | Relative note path, Org title, existing file-level Org ID |
 | Roam node | `note/roam/copy-identifier`, `n Y` | Existing Org ID | Title, file path, heading locator, `id:` link |
 | Task | `task/copy-identifier`, `t y` | Clean heading title | File plus outline path and live line, existing heading-local ID or `id:` link |
-| File | `file/copy-identifier`, `f i` | Exact path | Basename, directory-relative or project-relative path |
-| Buffer | `buffer/copy-identifier`, `b I` | Live buffer name | Visiting filename when present |
+| File | `file/copy-identifier`, `f y`, Dired `C-c w` | Exact path | Basename, directory-relative or project-relative path |
+| Buffer | `buffer/copy-identifier`, `b y` | Live buffer name | Visiting filename when present |
 | zmx session | `term/zmx/copy-identifier`, `q y` | Session name | Backend label, original backend directory, existing Org link |
 | Standalone Ghostel | `term/ghostel/copy-identifier`, `q Y` | Live buffer name | Terminal title, directory |
 | Window | `window/copy-identifier`, `w y` | Displayed buffer name | Current pane position, visiting filename |
 | Tab | `tab/copy-identifier`, `T y` | Current tab label | Frame-local position, an existing meaningful session token |
-| Annotation | `review/copy-identifier`, `r y` | Queue ID | Captured source and line range |
+| Annotation | `review/copy-identifier`, `r y`, review-list `C-c w` | Queue ID | Captured source and line range |
 | Search/Imenu result | `search/copy-identifier`, `s y` | Source location | Symbol label or matched text when supplied |
 | Evil mark | `mark/copy-identifier`, marks-view `C-c w` | Mark character | File/buffer and location |
 | Evil jump | `jumplist/copy-identifier`, jumps-view `C-c w` | Source location | Native file and character position |
 | Command | `command/copy-identifier`, owned command action `w` | Lisp symbol name | No artificial ID |
 | Search-history entry | `search/history/copy-entry`, owned history action `w` | Original query | Literal/regexp kind when present |
 | Kill-ring entry | `kill-ring/copy-entries`, owned entry action `w` | Full original text | No timestamp or persistent ID |
-| Bibliography record | `citation/copy-identifier`, `o K`, citation action `w` | Citekey | DOI/URL only when present in the record |
+| Bibliography record | `citation/copy-identifier`, `o y`, citation action `w` | Citekey | DOI/URL only when present in the record |
 
 Use owned action-menu `w` for single and marked copy. Keep native `w`/`y`
 meanings in Dired and term-sessions views. Add source-view `C-c w` when an owned
@@ -713,7 +768,7 @@ configuration-owned CRUD subsystem.
 Bind the existing research commands directly: `org-ref-insert-cite-link` on
 `o b`, `org-ref-open-pdf-at-point` on `o p`, `org-ref-open-url-at-point` on
 `o u`, and `gscholar-bibtex` on `o S`. Preserve Scholar's native display,
-write/append, and BibTeX-copy actions. `citation/copy-identifier` on `o K`
+write/append, and BibTeX-copy actions. `citation/copy-identifier` on `o y`
 copies citekeys from the current bibliography or selected citation.
 
 Add `org/journal/open` on `o j`, `org/reflections/open` on `o w`, and
@@ -1019,11 +1074,11 @@ accessor. Update setter forms and candidate-property readers along with their
 definitions. Keep the upstream `project-root` and `org-roam-node-slug` generic
 method names because they specialize upstream protocols.
 
-Preserve user-owned configuration/data names, including `.dir-locals.el`'s
-`my/project-commands`, scoped roots, Savehist state, and tab property keys. The
-existing `my/project` category differs from stock `project`; do not conflate
-them while renaming functions. Associated mode maps/hooks follow a renamed mode
-command. No compatibility aliases for old callable names are required.
+Use names from the owning entity for configuration variables and update the
+repository's `.dir-locals.el` to `project/commands`. Preserve scoped root
+values, the existing Savehist preference, and tab property keys. The existing
+`my/project` category differs from stock `project`. Associated mode maps and
+hooks follow their mode commands.
 
 Renamed Transient prefixes use new saved-option identities and defaults. Keep
 the callbacks and structs for asynchronous generation, cancellation, preview
@@ -1259,7 +1314,14 @@ Tmux defines the brace keys and swap behavior in these sources.
 
 ### Phase 1 - Consolidate startup, names, and existing keys
 
-Status is in progress.
+Status is implemented. Cold startup and reload passed with verified pins,
+competing archives, and the Ghostel module. Probes checked mismatch rejection,
+deferred and immediate package state isolation, the standalone grammar
+installer, both completion backends, retained keys, and editor and Ghostel
+panes. Normal startup also passed with empty package and module directories.
+The disposable early init skipped a host man-page lookup during Evil
+Collection compilation. The existing older Magit and newer magit-section
+archive pair showed a package skew in a copied profile.
 
 **Actions**
 
@@ -1305,8 +1367,7 @@ Status is in progress.
    Preserve existing two-key commands as leaves, including `s g`, `q g`,
    `p w`, and `p b`. Bind `picker/jumplist/list` to the existing `j` and
    `s j` keys. Use the planned shallow keys regardless of
-   command name depth. Keep the full current-file copy command on `f y`
-   and add its `b y` alias. Bind `C-b {` and `C-b }` in the shared window map
+   command name depth. Bind `C-b {` and `C-b }` in the shared window map
    to swap panes within the current frame and tab, with focus following the
    moved contents. Keep existing Ghostel overrides and Super tab keys.
 
@@ -1350,7 +1411,41 @@ which existing checks and disposable probes ran and what remains unverified.
 
 ### Phase 2 - Complete resource commands and marked operations
 
-Status is not started. Begin after validating Phase 1.
+Status is complete. The integrated batch checks and final correctness review
+passed.
+
+#### Copy-key follow-up
+
+Status is implemented and batch-validated. The current inventory
+supersedes the earlier `f i`, `b I`, and `o K` keys and the `b y` full-path
+alias. File and buffer copies now use their entity commands on `f y` and
+`b y`. The directory- and project-relative copies stay on `b Y` and `b P`.
+`o y` copies a citekey, and `C-c w` copies the queue ID in the native review
+list alongside `r y`. Recent-file typed actions and the existing native and
+Embark copy keys remain available.
+
+The Emacs 31.1 disposable batch probe resolved the copy keys in Evil normal
+and visual state, including the removed keys, and checked native copy maps.
+It invoked the file, buffer, relative-path, citation, and review keys and
+checked both kill-ring text and clipboard hook output. It also exercised
+single and marked recent-file copy in Embark and verified that a stale row
+left the kill ring intact. The graphical clipboard was outside this probe.
+
+#### Binding list readability follow-up
+
+The leader binding list and Which Key descriptions are grouped by entity,
+with blank lines between related groups and aliases kept together. Batch Emacs
+confirmed parity for all 254 leader bindings and 55 Which Key descriptions.
+
+#### Entity variable names follow-up
+
+Rename each `my/` variable for its owning entity, including keymaps, constants,
+Customize options, and buffer-local state. Update all uses and the repository's
+`.dir-locals.el`. Use `review/annotations` for the review queue. Load a previous
+Savehist stack preference into `completion/stack-saved` and save future values
+under that name. Exercise startup, reload, both completion stacks, directory
+locals, and binding checks in batch Emacs. Existing external Customize and
+directory-local overrides use the new variable names.
 
 **Actions**
 
@@ -1515,7 +1610,7 @@ resources. Full and relative path copy and entity identifier copy work from
 their documented contexts. Marked copy writes one entry after every selected
 value resolves. Existing aliases, package revisions, and stored formats are
 preserved. Record phase status, checks, and remaining validation limits.
-Review the diff for scope. Publish runtime changes only when the instructions
-for that execution authorize publication. The current commit-and-push task
-publishes this plan only. Exclude unrelated edits.
+Review the diff for scope. Publish the implementation through the requested
+pull request from `emacs/19-emacs-simplification-and-by-entity`. Exclude
+unrelated edits.
 
