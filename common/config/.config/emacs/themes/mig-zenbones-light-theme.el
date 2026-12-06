@@ -852,11 +852,7 @@
  `(evil-ex-substitute-matches
    ((t (:foreground ,rose :background ,diff-delete-bg :strike-through t))))
  `(evil-ex-substitute-replacement
-   ((t (:foreground ,leaf :background ,diff-add-bg :weight bold))))
- `(gptel-context-highlight-face ((t (:foreground ,fg :background ,inlay-bg))))
- `(gptel-context-deletion-face
-   ((t (:foreground ,rose :background ,diff-delete-bg :strike-through t))))
- `(gptel-rewrite-highlight-face ((t (:foreground ,fg :background ,diff-change-bg)))))
+   ((t (:foreground ,leaf :background ,diff-add-bg :weight bold)))))
 
   (custom-theme-set-variables
    'mig-zenbones-light

@@ -1,4 +1,4 @@
-((nil . ((my/project-commands
+((nil . ((project/commands
           . (("Compile" . "python -m py_compile run.py")
              ("Test" . "./run.py --help")
              ("Check" . "uv run --with ruff ruff check run.py")
