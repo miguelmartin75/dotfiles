@@ -1470,8 +1470,144 @@ With PRESERVE, visit the source file's counterpart and numeric position."
      (project/git/run container "--git-dir=.bare" "rev-parse" "--verify"
                      "--end-of-options" (concat start "^{commit}")))))
 
+(defvar project/setup/pending nil
+  "Project creations by raw zmx session name for this Emacs process.")
+
+(defun project/setup/continue ()
+  "Continue project creation from its setup shell at a Bash prompt."
+  (interactive)
+  (let* ((terminal (current-buffer))
+         (name (bound-and-true-p term-sessions-current-name))
+         (record (assoc name project/setup/pending))
+         (setup (cdr record)))
+    (unless (and setup (derived-mode-p 'ghostel-mode)
+                 (bound-and-true-p term-sessions-current-terminal-p)
+                 (not (file-remote-p default-directory)))
+      (user-error "This shell has no pending project creation in this Emacs"))
+    (let* ((container (plist-get setup :container))
+           (notes (plist-get setup :notes))
+           (directory (plist-get setup :status-directory))
+           (target (plist-get setup :target))
+           (status-file (expand-file-name (if target "checkout.status" "prepare.status")
+                                          directory))
+           (status (when (file-exists-p status-file)
+                     (with-temp-buffer
+                       (insert-file-contents status-file)
+                       (string-trim (buffer-string)))))
+           queued created-notes failure cleanup-failures)
+      (unless status
+        (user-error "Waiting for Git in this shell. Run this command again at the Bash prompt"))
+      (unless (string-match-p "\\`[0-9]+\\'" status)
+        (user-error "Invalid Git status in %s" status-file))
+      (condition-case err
+          (progn
+            (unless (equal status "0")
+              (user-error "Git %s failed (%s). See the setup shell"
+                          (if target "worktree add" "repository preparation") status))
+            (unless target
+              (let* ((branches (with-temp-buffer
+                                 (insert-file-contents (expand-file-name "branches" directory))
+                                 (split-string (buffer-string) "\n" t)))
+                     (branch (cond
+                              (branches (completing-read "Initial branch: " branches nil t))
+                              ((y-or-n-p "Create an initial orphan worktree? ")
+                               (read-string "Initial branch: " "main")))))
+                (when branch
+                  (let ((name (subst-char-in-string ?/ ?- branch)))
+                    (unless (project/valid-name-p name)
+                      (user-error "Invalid worktree directory name: %s" name))
+                    (setq target (expand-file-name (concat "./" name) container)))
+                  (with-current-buffer terminal
+                    (unless (process-live-p (get-buffer-process terminal))
+                      (user-error "The setup shell is no longer attached"))
+                    (ghostel-paste-string
+                     (concat "project_setup_checkout "
+                             ;; Bash's line editor must receive printable input.
+                             (mapconcat (lambda (arg)
+                                          (if (string-match-p "[[:cntrl:]]" arg)
+                                              (concat "$'"
+                                                      (mapconcat
+                                                       (lambda (byte) (format "\\%03o" byte))
+                                                       (encode-coding-string arg 'utf-8) "")
+                                                      "'")
+                                            (shell-quote-argument arg t)))
+                                        (list (expand-file-name "checkout.status" directory)
+                                              container target branch (if branches "0" "1"))
+                                        " ")
+                             "; printf '%s\\n' 'Run M-x project/setup/continue at the Bash prompt'"))
+                    ;; Once Return is sent, only the shell can confirm Git has stopped.
+                    (setcdr record (plist-put setup :target target))
+                    (setq queued t)
+                    (ghostel-send-key "return")))))
+            (unless queued
+              (unless (plist-get setup :reused)
+                (make-directory (file-name-directory (directory-file-name notes)) t)
+                (make-directory notes)
+                (setq created-notes t))
+              (project/notes/scaffold container)))
+        ((error quit) (setq failure err)))
+      (unless queued
+        (let ((inhibit-quit t))
+          (setq project/setup/pending (delq record project/setup/pending))
+          (dolist (path (delq nil (list directory (and failure created-notes notes)
+                                      (and failure container))))
+            (condition-case err
+                (delete-directory path t)
+              (file-error (push (format "%s (%s)" path (error-message-string err))
+                                cleanup-failures))))))
+      (when failure
+        (term/zmx/project-setup-report
+         name container
+         (if cleanup-failures
+             (format "Project setup failed (%s)\nCleanup failed for %s"
+                     (error-message-string failure) (mapconcat #'identity cleanup-failures ", "))
+           (format "Project setup failed (%s)\nRemoved incomplete project at %s"
+                   (error-message-string failure) container)))
+        (if cleanup-failures
+            (user-error "Creation failed: %s. Could not remove incomplete paths: %s"
+                        (error-message-string failure) (mapconcat #'identity cleanup-failures ", "))
+          (signal (car failure) (cdr failure))))
+      (if queued
+          (message "Run M-x project/setup/continue at the Bash prompt to finish")
+        (term/zmx/project-setup-report name container (format "Project notes at %s" notes))
+        (condition-case err
+            (progn
+              (project/index/remember-root container)
+              (unless (seq-some (lambda (root) (equal container (nth 2 (project/resolve-paths root))))
+                                (project/index/managed-roots))
+                (user-error "Stock project.el did not remember the new container")))
+          ((error quit)
+           (term/zmx/project-setup-report
+            name container
+            (format "Project registration failed (%s)\nCode and notes are available at %s and %s"
+                    (error-message-string err) container notes))
+           (user-error "Created code at %s and notes at %s. Could not register project: %s. The runtime list may have changed"
+                       container notes (error-message-string err))))
+        (term/zmx/project-setup-report name container
+                                       (format "Registered project at %s" container))
+        (let ((origin (plist-get setup :window)))
+          (when (and (window-live-p origin)
+                     (eq (window-frame origin) (selected-frame))
+                     (eq (plist-get setup :tab) (tab/current-property 'tab/identity)))
+            (select-window origin))
+          (if target
+              (worktree/show container (file-name-as-directory target))
+            (project/open container))
+          (let* ((terminal-window (get-buffer-window terminal (selected-frame)))
+                 (choice (condition-case nil
+                             (completing-read "Project setup shell: " '("Close" "Keep") nil t
+                                              nil nil "Keep")
+                           (quit "Keep"))))
+            (if (equal choice "Keep")
+                (pop-to-buffer terminal)
+              (if terminal-window
+                  (quit-window 'kill-buffer terminal-window)
+                (kill-buffer terminal))))
+          (when cleanup-failures
+            (message "Could not remove setup files: %s" (mapconcat #'identity cleanup-failures ", "))))))))
+
 (defun project/create ()
-  "Create a scoped project with a bare repository and separate notes."
+  "Start or reopen setup of a scoped project in a persistent Bash shell."
   (interactive)
   (let* ((scope (project/read-scope))
          (code-root (expand-file-name (cadr (assoc scope project/roots))))
@@ -1480,74 +1616,42 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                          (nth 2 (project/resolve-paths (expand-file-name (concat "./" name) code-root))))))
     (unless container
       (user-error "Invalid project directory name: %s" name))
-    (let* ((notes (project/notes/require-directory container))
-           (bare (expand-file-name ".bare" container))
-           (reused (file-directory-p notes))
-           created-code created-notes target)
-      (when (or (file-exists-p (directory-file-name container))
-                (file-symlink-p (directory-file-name container)))
-        (user-error "Code path already exists: %s" container))
-      (when (and reused (not (yes-or-no-p (format "Reuse existing notes at %s? " notes))))
-        (user-error "Project creation canceled"))
-      (let ((url (read-string "Git URL (leave blank for an empty repository): "))
-            failure cleanup-failures)
-        (unwind-protect
+    (let* ((entry (term/zmx/project-setup-entry container))
+           (name (plist-get entry :name)))
+      (if (term/zmx/project-setup-reopen entry)
+          (if (assoc name project/setup/pending)
+              (message "Run M-x project/setup/continue at the Bash prompt")
+            (message "Reopened project setup shell. Use SPC q d to end the session"))
+        (when (or (file-exists-p (directory-file-name container))
+                  (file-symlink-p (directory-file-name container)))
+          (user-error "Code path already exists: %s" container))
+        (let* ((notes (project/notes/require-directory container))
+               (reused (file-directory-p notes))
+               (origin (selected-window)))
+          (when (and reused (not (yes-or-no-p (format "Reuse existing notes at %s? " notes))))
+            (user-error "Project creation canceled"))
+          (let* ((url (read-string "Git URL (leave blank for an empty repository): "))
+                 (directory (make-temp-file "project-setup-" t))
+                 (setup (list :container container :notes notes :reused reused
+                              :status-directory directory :window origin
+                              :tab (tab/identity (assq 'current-tab (tab-bar-tabs)))
+                              :target nil))
+                 command)
             (condition-case err
                 (progn
+                  (setq command (term/zmx/project-setup-command directory container url))
                   (make-directory code-root t)
-                  (make-directory container)
-                  (setq created-code t)
-                  (if (string-empty-p url)
-                      (project/git/run container "init" "--bare" "--" bare)
-                    (project/git/run container "clone" "--bare" "--" url bare))
-                  (let* ((branches (split-string
-                                    (project/git/run container "--git-dir=.bare" "for-each-ref"
-                                                    "--format=%(refname:short)" "refs/heads")
-                                    "\n" t))
-                         (branch (cond
-                                  (branches (completing-read "Initial branch: " branches nil t))
-                                  ((y-or-n-p "Create an initial orphan worktree? ")
-                                   (read-string "Initial branch: " "main")))))
-                    (when branch
-                      (let ((name (subst-char-in-string ?/ ?- branch)))
-                        (unless (project/valid-name-p name)
-                          (user-error "Invalid worktree directory name: %s" name))
-                        (setq target (expand-file-name (concat "./" name) container)))
-                      (if branches
-                          (project/git/run container "--git-dir=.bare" "worktree" "add"
-                                          "--" target branch)
-                        (project/git/run container "--git-dir=.bare" "worktree" "add"
-                                        "--orphan" "-b" branch "--" target))))
-                  (unless reused
-                    (make-directory (file-name-directory (directory-file-name notes)) t)
-                    (make-directory notes)
-                    (setq created-notes t))
-                  (project/notes/scaffold container))
-              ((error quit) (setq failure err)))
-          (when failure
-            (dolist (directory (delq nil (list (and created-notes notes)
-                                              (and created-code container))))
-              (condition-case err
-                  (delete-directory directory t)
-                (error (push (format "%s (%s)" directory (error-message-string err))
-                             cleanup-failures))))))
-        (when failure
-          (if cleanup-failures
-              (user-error "Creation failed: %s. Could not remove incomplete paths: %s"
-                          (error-message-string failure) (mapconcat #'identity cleanup-failures ", "))
-            (signal (car failure) (cdr failure)))))
-      (condition-case err
-          (progn
-            (project/index/remember-root container)
-            (unless (seq-some (lambda (root) (equal container (nth 2 (project/resolve-paths root))))
-                              (project/index/managed-roots))
-              (user-error "Stock project.el did not remember the new container")))
-        ((error quit)
-         (user-error "Created code at %s and notes at %s. Could not register project: %s. The runtime list may have changed"
-                     container notes (error-message-string err))))
-      (if target
-          (worktree/show container (file-name-as-directory target))
-        (project/open container)))))
+                  (make-directory container))
+              ((error quit)
+               (delete-directory directory t)
+               (signal (car err) (cdr err))))
+            (setf (alist-get name project/setup/pending nil nil #'equal) setup)
+            (condition-case err
+                (term-sessions-open-with-frontend entry command 'ghostel t)
+              ((error quit)
+               (user-error "Could not open setup shell for %s: %s. Kept the code path because Git may have started"
+                           container (error-message-string err))))
+            (message "Run M-x project/setup/continue at the Bash prompt")))))))
 
 (defvar-keymap project/actions-map
   "o" #'project/open-in-tabs
@@ -8458,6 +8562,11 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
 With RESOLVE-LAUNCH, query a generated session whose launch metadata is missing."
   (let* ((name (term-sessions--entry-name entry))
          (directory (term-sessions--entry-directory entry))
+         (setup-project
+          (and (not raw)
+               (let ((case-fold-search nil))
+                 (when (string-match "\\`setup-[0-9a-f]\\{12\\}--\\([A-Za-z0-9_.-]+\\)\\'" name)
+                   (match-string 1 name)))))
          (role
           (unless raw
             (let ((case-fold-search nil))
@@ -8493,12 +8602,14 @@ With RESOLVE-LAUNCH, query a generated session whose launch metadata is missing.
                   (list (file-name-nondirectory (directory-file-name project))
                         (file-name-nondirectory (directory-file-name worktree)))
                 (or (last parts 2) '("root")))))))
-    (concat (if checkout
-                (concat (mapconcat (lambda (part)
-                                     (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-" part))
-                                   checkout "/")
-                        "." role)
-              name)
+    (concat (cond
+             (setup-project (concat setup-project ".setup"))
+             (checkout
+              (concat (mapconcat (lambda (part)
+                                   (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-" part))
+                                 checkout "/")
+                      "." role))
+             (t name))
             (when host (concat "@" host)))))
 
 (defun term/zmx/rows (rows)
@@ -8633,6 +8744,60 @@ With LOCAL-ONLY, use existing context or query only the local backend."
                    (equal (term-sessions--directory-key default-directory)
                           (term-sessions--directory-key directory)))))
         (setq result (term-sessions-open-with-frontend entry nil nil nil))))))
+
+(defun term/zmx/project-setup-entry (container)
+  "Return the stable zmx address for project setup in CONTAINER."
+  (let* ((path (directory-file-name container))
+         (project (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-"
+                                            (file-name-nondirectory path)))
+         (hash (substring (secure-hash 'sha1 path) 0 12)))
+    (list :type 'zmx
+          :name (format "setup-%s--%s" hash (truncate-string-to-width project 18))
+          :directory (file-name-directory path))))
+
+(defun term/zmx/project-setup-reopen (entry)
+  "Attach to ENTRY if its setup shell is still running and return its buffer."
+  (require 'term-sessions-zmx)
+  (let* ((directory (plist-get entry :directory))
+         (default-directory (if (file-directory-p directory)
+                                directory
+                              temporary-file-directory)))
+    (when (term-sessions--active-p (plist-get entry :name))
+      (term/zmx/open (plist-put (copy-sequence entry) :directory default-directory))
+      (current-buffer))))
+
+(defun term/zmx/project-setup-command (status-directory container url)
+  "Prepare the startup command for a Bash setup shell in zmx."
+  (require 'ghostel)
+  (ghostel--load-module t)
+  (require 'term-sessions-frontends)
+  (let* ((bash (or (executable-find "bash") (user-error "Bash is required for project setup")))
+         (startup (expand-file-name "bashrc" status-directory))
+         (integration (expand-file-name "etc/shell/ghostel.bash"
+                                        (ghostel--resource-root)))
+         (runner (expand-file-name "project-setup.bash" config/directory)))
+    (unless (and (file-readable-p integration) (file-readable-p runner))
+      (user-error "Missing Bash setup scripts at %s or %s" integration runner))
+    (with-temp-file startup
+      (insert "source " (shell-quote-argument integration) "\n"
+              "source " (shell-quote-argument runner) " || return\n"
+              "rm -f -- " (shell-quote-argument startup) "\n"
+              (mapconcat #'shell-quote-argument
+                         (list "project_setup_prepare"
+                               (expand-file-name "prepare.status" status-directory)
+                               (expand-file-name "branches" status-directory)
+                               container url)
+                         " ")
+              "\n"
+              "printf '\\nIn Emacs, run M-x project/setup/continue at the Bash prompt.\\n'\n"))
+    (combine-and-quote-strings (list bash "--rcfile" startup "-i"))))
+
+(defun term/zmx/project-setup-report (name container text)
+  "Display TEXT in setup session NAME without sending input to Bash."
+  (let ((default-directory (file-name-directory (directory-file-name container))))
+    (condition-case nil
+        (term-sessions--zmx "print" name (concat "\r\n" (string-replace "\n" "\r\n" text) "\r\n"))
+      ((user-error file-error) (message "%s" text)))))
 
 (defun term/zmx/create (name &optional directory)
   "Create a fresh zmx session named NAME in DIRECTORY."
