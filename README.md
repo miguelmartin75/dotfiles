@@ -89,10 +89,16 @@ Tree-sitter grammars separately with
 Use `SPC h E` to open the active init and `SPC h R` to reload it.
 Outline minor mode folds the `;; SECTION:` headings in the init buffer.
 
-Use `SPC p l`, `SPC W l`, `SPC n l`, and `SPC t l` to list projects,
-worktrees, notes, and tasks. In supported pickers, `C-q` collects the results
-in Embark. In that view, use `RET` to open a row, `a` for its actions, `m`
-to toggle a mark, `A` for actions on marked rows, and `g r` to refresh.
+Use `SPC p l`, `SPC W l`, `SPC n l`, and `SPC t l` to pick projects,
+worktrees, notes, and tasks in completion. Press `RET` to open the selected
+item or `C-q` to collect the current matches in Embark. In Collect, use
+`RET` to open a row, `a` for its actions, `m` to toggle a mark, `A` for
+actions on marked rows, and `g r` to refresh.
+
+`SPC q l` picks a running zmx session. Generated sessions use labels like
+`dotfiles/main.codex` or `dotfiles/main.codex@buildbox` in Emacs. `SPC q y`
+copies the exact zmx session name. Use `M-x term-sessions-list` for the
+sortable session table and `SPC r v` for the full review queue.
 
 Use `SPC f y` to copy the visiting file's full path or the file at point in
 Dired. Dired also supports `C-c w`. Use `SPC b y` to copy the buffer name,

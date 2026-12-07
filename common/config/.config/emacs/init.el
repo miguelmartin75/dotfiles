@@ -404,7 +404,7 @@
     pane))
 
 (defun picker/window/list ()
-  "Collect panes in the current frame and tab."
+  "Select a pane in the current frame and tab."
   (interactive)
   (let* ((frame (selected-frame))
          (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
@@ -416,17 +416,16 @@
                              collect (cons (format "%d %s" number
                                                    (buffer-name (window-buffer pane)))
                                            (vector pane frame tab)))))))
-    (cl-labels ((show ()
-                  (let ((display-buffer-overriding-action
-                         '((display-buffer-in-side-window)
-                           (side . bottom)
-                           (window-parameters . ((window/collect-view . t))))))
-                    (collect/show 'window/pane #'window/open build)
-                    (setq-local embark--rerun-function
-                                (lambda ()
-                                  (quit-window 'kill-buffer)
-                                  (show))))))
-      (show))))
+    (window/open (picker/read-source 'window/pane "Pane: " build))))
+
+(add-to-list 'display-buffer-alist
+             '((lambda (buffer-name _action)
+                 (and (local-variable-p 'embark--type (get-buffer buffer-name))
+                      (eq (buffer-local-value 'embark--type (get-buffer buffer-name))
+                          'window/pane)))
+               (display-buffer-in-side-window)
+               (side . bottom)
+               (window-parameters . ((window/collect-view . t)))))
 
 (defun window/open (targets)
   "Select the exact panes in TARGETS in order."
@@ -537,10 +536,10 @@
           (user-error "The selected tab is no longer open")))))
 
 (defun picker/tab/list ()
-  "Collect the existing tabs of the current frame."
+  "Select an existing tab in the current frame."
   (interactive)
   (let ((frame (selected-frame)))
-    (collect/show 'tab/entry #'tab/open (lambda () (tab/rows frame)))))
+    (tab/open (picker/read-source 'tab/entry "Tab: " (lambda () (tab/rows frame))))))
 
 (defun tab/open (targets)
   "Select the existing tabs in TARGETS in order."
@@ -764,11 +763,12 @@
 (defvar collect/picker-context nil
   "Category, candidate rows, and rebuild function of a scoped picker.")
 
-(defun picker/read-target (category prompt candidates &optional build allow-new)
+(defun picker/read-target (category prompt candidates &optional build allow-new history)
   "Select one typed CANDIDATES entry using PROMPT and return its identity.
 CANDIDATES maps unique display labels to real identities.  BUILD, when
 provided, regenerates the same scope when refreshing a collection.
-ALLOW-NEW returns unmatched input as a string."
+ALLOW-NEW returns unmatched input as a string.  HISTORY is the reader's
+minibuffer history variable."
   (unless (or candidates allow-new)
     (user-error "No candidates for %s" (string-trim-right prompt "[: ]+")))
   (let* ((completion-ignore-case nil)
@@ -781,14 +781,14 @@ ALLOW-NEW returns unmatched input as a string."
                   (if (eq action 'metadata)
                       (list 'metadata (cons 'category category))
                     (complete-with-action action choices input predicate))))
-         (label (completing-read prompt table nil (not allow-new))))
+         (label (completing-read prompt table nil (not allow-new) nil history)))
     (or (cdr (assoc-string label candidates))
         (and allow-new label)
         (user-error "No target selected"))))
 
-(defun picker/read-source (category prompt build &optional allow-new)
+(defun picker/read-source (category prompt build &optional allow-new history)
   "Read a typed selection from BUILD, keeping it as the refresh source."
-  (picker/read-target category prompt (funcall build) build allow-new))
+  (picker/read-target category prompt (funcall build) build allow-new history))
 
 (defun collect/resolve-targets (targets)
   "Resolve Embark candidate identities or use directly supplied TARGETS."
@@ -913,6 +913,7 @@ initial alist when the rows are already available."
       (let ((buffer (generate-new-buffer (format "*Embark Collect: %s*" category))))
         (with-current-buffer buffer
           (embark-collect-mode)
+          (setq-local embark--type category)
           (let ((inhibit-read-only t))
             (insert "No candidates.  Press g r to refresh.\n"))
           (funcall setup))
@@ -1184,10 +1185,10 @@ Notes can identify their project even if its code container is missing."
   (project/format-labels (project/index/managed-roots)))
 
 (defun picker/project/list ()
-  "Collect active managed projects from the stock project index."
+  "Select an active managed project from the stock project index."
   (interactive)
-  (collect/show 'my/project #'project/open-in-tabs
-                #'project/active-candidates))
+  (project/open-in-tabs
+   (picker/read-source 'my/project "Open project: " #'project/active-candidates)))
 
 (defun project/read-scope (&optional both)
   "Read a configured scope. Allow the choice of both when BOTH is non-nil."
@@ -2303,12 +2304,14 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 ;; SECTION: Worktrees
 
 (defun picker/worktree/list ()
-  "Collect registered checkouts of the selected project."
+  "Select a registered checkout of the selected project."
   (interactive)
   (let ((container (project/context/resolve nil t)))
-    (collect/show 'my/worktree #'worktree/open
-                  (lambda ()
-                    (worktree/candidates container (worktree/project/registered-paths container))))))
+    (worktree/open
+     (list (picker/read-source
+            'my/worktree "Worktree: "
+            (lambda ()
+              (worktree/candidates container (worktree/project/registered-paths container))))))))
 
 (defun worktree/resolve-targets (targets &optional current)
   "Return exact (CONTAINER . TREE) pairs from TARGETS or a project picker.
@@ -2586,11 +2589,9 @@ With CURRENT, prefer the checkout at point or the current tab checkout."
        (lambda () (note/candidates container archived))))))
 
 (defun picker/note/list ()
-  "Collect active notes of the selected managed project."
+  "Select an active note of the selected managed project."
   (interactive)
-  (let ((container (project/context/resolve nil t)))
-    (collect/show 'my/project-note #'note/open
-                  (lambda () (note/candidates container nil)))))
+  (note/open (list (picker/note/read nil))))
 
 (defun note/require-unused-path (file directory)
   "Validate a new path FILE under DIRECTORY, including symlink boundaries."
@@ -2970,11 +2971,9 @@ With CURRENT, prefer the checkout at point or the current tab checkout."
                         (lambda () (task/candidates container archived)))))
 
 (defun picker/task/list ()
-  "Collect active tasks of the selected managed project."
+  "Select an active task of the selected managed project."
   (interactive)
-  (let ((container (project/context/resolve nil t)))
-    (collect/show 'my/project-task #'task/open
-                  (lambda () (task/candidates container nil)))))
+  (task/open (list (picker/task/read nil))))
 
 (defun task/open (targets &optional archived)
   "Visit selected task headings, leaving the last task displayed."
@@ -6448,41 +6447,57 @@ reader.  The native Consult route receives the same initial prompt text."
   (kbd "C-q") #'picker/evil-location/collect
   (kbd "C-c w") #'jumplist/copy-identifier)
 
+(defun mark/rows (source)
+  "Build exact Evil mark rows from SOURCE and the global marks."
+  (when (buffer-live-p source)
+    (with-current-buffer source
+      (let ((marks (append
+                    (seq-remove (lambda (mark) (evil-global-marker-p (car mark)))
+                                evil-markers-alist)
+                    (seq-filter (lambda (mark) (evil-global-marker-p (car mark)))
+                                (default-value 'evil-markers-alist)))))
+        (cl-loop for (character . marker) in (seq-sort-by #'car #'< marks)
+                 when (and (markerp marker) (marker-buffer marker))
+                 collect (cons (format "%c  %s" character (search/source-location marker))
+                               (vector character (copy-marker marker (marker-insertion-type marker))
+                                       source)))))))
+
+(defun jumplist/window-rows (window)
+  "Build exact Evil jump rows from WINDOW."
+  (when (window-live-p window)
+    (with-selected-window window
+      (let (evil-jumps-history)
+        (picker/jumplist/rows (evil--jumps-savehist-sync))))))
+
 (defun picker/mark/list ()
+  "Select an Evil mark from this buffer or the global marks."
+  (interactive)
+  (let ((source (current-buffer)))
+    (mark/open (picker/read-source 'evil/mark "Mark: " (lambda () (mark/rows source))))))
+
+(defun picker/jumplist/list ()
+  "Select an Evil jump from the current window's jump history."
+  (interactive)
+  (let ((window (selected-window)))
+    (jumplist/open
+     (picker/read-source 'evil/jump "Jump: " (lambda () (jumplist/window-rows window))))))
+
+(defun mark/view ()
   "Show Evil marks in the native marks view."
   (interactive)
   (let* ((source (current-buffer))
-         (build
-          (lambda ()
-            (when (buffer-live-p source)
-              (with-current-buffer source
-                (let ((marks (append
-                              (seq-remove (lambda (mark) (evil-global-marker-p (car mark)))
-                                          evil-markers-alist)
-                              (seq-filter (lambda (mark) (evil-global-marker-p (car mark)))
-                                          (default-value 'evil-markers-alist)))))
-                  (cl-loop for (character . marker) in (seq-sort-by #'car #'< marks)
-                           when (and (markerp marker) (marker-buffer marker))
-                           collect (cons (format "%c  %s" character
-                                                 (search/source-location marker))
-                                         (vector character (copy-marker marker
-                                                                         (marker-insertion-type marker))
-                                                 source))))))))
+         (build (lambda () (mark/rows source)))
          (rows (funcall build)))
     (call-interactively #'evil-show-marks)
     (with-current-buffer "*evil-marks*"
       (setq-local picker/evil-location/source (list 'evil/mark #'mark/open build rows))
       (use-local-map (make-composed-keymap picker/mark/view-map (current-local-map))))))
 
-(defun picker/jumplist/list ()
+(defun jumplist/view ()
   "Show Evil jumps in the native jumps view."
   (interactive)
   (let* ((window (selected-window))
-         (build (lambda ()
-                  (when (window-live-p window)
-                    (with-selected-window window
-                      (let (evil-jumps-history)
-                        (picker/jumplist/rows (evil--jumps-savehist-sync))))))))
+         (build (lambda () (jumplist/window-rows window))))
     (call-interactively #'evil-show-jumps)
     (with-current-buffer "*evil-jumps*"
       (setq-local picker/evil-location/source
@@ -8372,9 +8387,9 @@ Require a saved, ordinary Org file and reject destination collisions."
   :init (setq term-sessions-preferred-frontend 'ghostel))
 
 (defun picker/term/zmx/list ()
-  "Show the native zmx session list."
+  "Select an existing zmx session from the available backend routes."
   (interactive)
-  (term-sessions-list))
+  (term/zmx/open (picker/term/zmx/read "Open zmx session: " t)))
 
 (declare-function ghostel-buffer-list "ghostel")
 (declare-function ghostel-create "ghostel" (name action))
@@ -8382,15 +8397,17 @@ Require a saved, ordinary Org file and reject destination collisions."
 (declare-function ghostel-send-key "ghostel" (key &optional modifier))
 (declare-function term-sessions-open "term-sessions-frontends" (entry &optional command))
 (declare-function term-sessions-send "term-sessions-zmx" (name text))
-(declare-function term-sessions--read-session-entry "term-sessions-frontends"
-                  (&optional prompt require-existing))
 
 (defun picker/term/zmx/read (prompt &optional require-existing)
   "Read a zmx session entry with PROMPT.
 
 When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
-  (require 'term-sessions-frontends)
-  (term-sessions--read-session-entry prompt require-existing))
+  (let* ((build (term/zmx/collect-source (term/zmx/list-directories) nil))
+         (selection (picker/read-source 'term/zmx-session prompt build
+                                        (not require-existing) 'term-sessions-name-history)))
+    (if (stringp selection)
+        (list :name (substring-no-properties selection) :directory default-directory)
+      selection)))
 
 (defconst window/right-split-action
   '((display-buffer-in-direction)
@@ -8429,21 +8446,131 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
 (defun term/zmx/list-directories ()
   "Capture the backend routes used by the native zmx table."
   (require 'term-sessions-list)
-  (term-sessions-list--delete-duplicate-directories
-   (append (list (term-sessions-list--local-directory))
-           (term-sessions-list--session-buffer-directories)
-           (term-sessions-list--open-remote-directories))))
+  (let ((session-directories (term-sessions-list--session-buffer-directories)))
+    (mapc #'term-sessions-list--clear-remote-failure session-directories)
+    (term-sessions-list--delete-duplicate-directories
+     (append (list (term-sessions-list--local-directory))
+             session-directories
+             (term-sessions-list--open-remote-directories)))))
+
+(defun term/zmx/label (entry &optional raw resolve-launch)
+  "Return the display label for zmx ENTRY, based on its name when RAW.
+With RESOLVE-LAUNCH, query a generated session whose launch metadata is missing."
+  (let* ((name (term-sessions--entry-name entry))
+         (directory (term-sessions--entry-directory entry))
+         (role
+          (unless raw
+            (let ((case-fold-search nil))
+              (cond
+               ((string-match-p "\\`codex-[0-9a-f]\\{12\\}\\'" name) "codex")
+               ((string-match-p "\\`.+--[0-9a-f]\\{8\\}--z-.+-1\\'" name) "shell")
+               ((string-match "\\`emacs-.+-[0-9]\\{8\\}-[0-9]\\{6\\}-[0-9]+-\\([0-9]+\\)\\'" name)
+                (concat "split#" (match-string 1 name)))))))
+         (session
+          (or (plist-get entry :session)
+              (when (and role resolve-launch)
+                (let ((default-directory directory)
+                      (term-sessions-zmx-enrich-process-info nil))
+                  (condition-case nil
+                      (seq-find (lambda (session) (equal (plist-get session :name) name))
+                                (term-sessions--zmx-list-sessions))
+                    ((user-error file-error) nil))))))
+         (host (file-remote-p directory 'host))
+         (launch (if session
+                     (plist-get session :start_dir)
+                   (or (term-sessions--string-or-nil (plist-get entry :cwd))
+                       directory)))
+         (path (and launch (or (file-remote-p launch 'localname) launch)))
+         (checkout
+          (when (and role path (file-name-absolute-p path)
+                     (not (string-prefix-p "~" path)))
+            (let* ((path (directory-file-name path))
+                   (location (unless host (project/resolve-location path)))
+                   (project (car location))
+                   (worktree (cadr location))
+                   (parts (split-string path "/" t)))
+              (if (and project worktree)
+                  (list (file-name-nondirectory (directory-file-name project))
+                        (file-name-nondirectory (directory-file-name worktree)))
+                (or (last parts 2) '("root")))))))
+    (concat (if checkout
+                (concat (mapconcat (lambda (part)
+                                     (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-" part))
+                                   checkout "/")
+                        "." role)
+              name)
+            (when host (concat "@" host)))))
 
 (defun term/zmx/rows (rows)
-  "Turn native tabulated ROWS into typed session rows."
-  (mapcar (lambda (row)
-            (let* ((entry (car row))
-                   (directory (term-sessions--entry-directory entry)))
-              (cons (format "%s @ %s"
-                            (term-sessions--entry-name entry)
-                            (or (file-remote-p directory) "local"))
-                    entry)))
-          rows))
+  "Turn labeled tabulated ROWS into typed session picker candidates."
+  (mapcar (lambda (row) (cons (aref (cadr row) 0) (car row))) rows))
+
+(defun term/zmx/filter-labeled-rows (filter rows)
+  "Apply FILTER after assigning distinct display labels to session ROWS."
+  ;; Remote table queries can finish in a different order from picker queries.
+  (let* ((labeled-rows (mapcar (lambda (row) (list (car row) (copy-sequence (cadr row))))
+                              rows))
+         (ordered
+          (cl-sort (copy-sequence labeled-rows) #'string<
+                   :key (lambda (row)
+                          (prin1-to-string (term-sessions-list--entry-key (car row))))))
+         (entries (mapcar #'car ordered))
+         (labels (mapcar #'term/zmx/label entries))
+         (raw-labels (mapcar (lambda (entry) (term/zmx/label entry t)) entries))
+         (explicit-labels (cl-loop for label in labels
+                                   for raw in raw-labels
+                                   when (equal label raw) collect label))
+         (used (make-hash-table :test #'equal)))
+    (cl-mapc (lambda (label raw row)
+               (let ((candidate label)
+                     (number 1))
+                 (while (or (gethash candidate used)
+                            (and (not (equal candidate raw)) (member candidate explicit-labels))
+                            (and (> number 1) (member candidate labels)))
+                   (setq candidate (format "%s#%d" label (cl-incf number))))
+                 (puthash candidate t used)
+                 (aset (cadr row) 0 candidate)))
+             labels raw-labels ordered)
+    (funcall filter labeled-rows)))
+
+(defvar term/zmx/opening-entry nil
+  "Entry whose launch metadata is available during frontend creation.")
+
+(defun term/zmx/open-with-label (open name &rest arguments)
+  "Call OPEN for NAME and keep its launch metadata available."
+  (let ((term/zmx/opening-entry (and (consp name) name)))
+    (apply open name arguments)))
+
+(defun term/zmx/frontend-label (original spec)
+  "Give SPEC a free buffer name based on its zmx display label."
+  (if (eq (term-sessions-spec-backend spec) 'zmx)
+      ;; Frontends may call get-buffer-create.  Reuse is decided by the
+      ;; session name and backend before the frontend gets a buffer name.
+      (let* ((entry (or term/zmx/opening-entry
+                        (list :name (term-sessions-spec-name spec)
+                              :directory (term-sessions-spec-cwd spec))))
+             (label (term/zmx/label entry nil t))
+             (label (if (memq (term-sessions-spec-frontend spec) '(eat term))
+                        (string-trim label "\\*" "\\*")
+                      label))
+             (candidate (format "*%s*" label))
+             (number 1))
+        (while (get-buffer candidate)
+          (setq candidate (format "*%s#%d*" label (cl-incf number))))
+        candidate)
+    (funcall original spec)))
+
+(defun term/zmx/keep-ghostel-label (&rest _arguments)
+  "Keep the zmx label while Ghostel continues to display terminal titles."
+  (setq-local ghostel-buffer-name-function nil))
+
+(use-package term-sessions-frontends
+  :defer t
+  :config
+  (advice-add 'term-sessions-open-with-frontend :around #'term/zmx/open-with-label)
+  (advice-add 'term-sessions--buffer-name-for-spec :around #'term/zmx/frontend-label)
+  (advice-add 'term-sessions--install-ghostel-title-tracking :override
+              #'term/zmx/keep-ghostel-label))
 
 (defun term/zmx/collect-source (directories criteria)
   "Return a source that lists sessions on DIRECTORIES with native CRITERIA."
@@ -8591,9 +8718,42 @@ With LOCAL-ONLY, use existing context or query only the local backend."
                           #'term/zmx/open #'term/zmx/delete #'term/zmx/history
                           #'term/zmx/send #'term/zmx/link #'term/zmx/copy-identifier)
 
+(defun term/zmx/narrow-name (regexp)
+  "Narrow the zmx table to labels or exact session names matching REGEXP."
+  (interactive (list (read-regexp "Name matches: ")))
+  (push (cons (format "Name: %s" regexp)
+              (lambda (rows)
+                (seq-filter
+                 (lambda (row)
+                   (or (string-match-p regexp (aref (cadr row) 0))
+                       (string-match-p regexp (term-sessions--entry-name (car row)))))
+                 rows)))
+        term-sessions-list--narrow-criteria)
+  (term-sessions-list--reprint))
+
+(defun term/zmx/mark-regexp (regexp)
+  "Mark visible zmx rows matching REGEXP, or unmark them with a prefix."
+  (interactive (list (read-regexp (if current-prefix-arg
+                                      "Unmark matching name/command: "
+                                    "Mark matching name/command: "))))
+  (dolist (row tabulated-list-entries)
+    (let ((entry (car row)))
+      (when (or (string-match-p regexp (aref (cadr row) 0))
+                (string-match-p regexp (term-sessions--entry-name entry))
+                (string-match-p regexp (or (plist-get entry :command) "")))
+        (if current-prefix-arg
+            (term-sessions-list--unmark-entry entry)
+          (term-sessions-list--mark-entry entry)))))
+  (term-sessions-list--reprint))
+
 (use-package term-sessions-list
   :defer t
   :config
+  (advice-add 'term-sessions-list--filtered-entries :around #'term/zmx/filter-labeled-rows)
+  (define-key term-sessions-list-mode-map [remap term-sessions-list-mark-regexp]
+              #'term/zmx/mark-regexp)
+  (define-key term-sessions-list-mode-map [remap term-sessions-list-narrow-name]
+              #'term/zmx/narrow-name)
   (keymap-set term-sessions-list-mode-map "RET" #'term/zmx/open)
   (keymap-set term-sessions-list-mode-map "o" #'term/zmx/open)
   (keymap-set term-sessions-list-mode-map "C-q" #'term/zmx/collect)
@@ -8638,9 +8798,10 @@ With LOCAL-ONLY, use existing context or query only the local backend."
     (picker/read-source 'term/ghostel-terminal prompt #'term/ghostel/rows)))
 
 (defun picker/term/ghostel/list ()
-  "Collect live local standalone Ghostel terminals."
+  "Select a live local standalone Ghostel terminal."
   (interactive)
-  (collect/show 'term/ghostel-terminal #'term/ghostel/open #'term/ghostel/rows))
+  (term/ghostel/open
+   (picker/read-source 'term/ghostel-terminal "Open Ghostel terminal: " #'term/ghostel/rows)))
 
 (defun term/ghostel/targets (targets)
   "Decode typed TARGETS or accept a standalone Ghostel target plist."
@@ -8728,7 +8889,10 @@ With LOCAL-ONLY, use existing context or query only the local backend."
   "Select a zmx session, starting new shells in the selected worktree."
   (interactive)
   (let ((default-directory (project/command-directory)))
-    (call-interactively #'term-sessions-open)))
+    (term-sessions-open
+     (picker/term/zmx/read "Open session: ")
+     (when current-prefix-arg
+       (read-string "Command for new session: " nil 'term-sessions-command-history)))))
 
 (defun term/tab-label ()
   "Return the current tab name in a form safe for terminal names."
@@ -8815,7 +8979,13 @@ a target descriptor and returns non-nil when its backing terminal is live."
   (let* ((directory (car key))
          (label (cdr key))
          (id (term/ghostel/next-project-id directory label))
-         (name (term/name directory "g" id label)))
+         (checkout (file-name-nondirectory (directory-file-name directory)))
+         (checkout (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-" checkout))
+         (checkout (string-trim checkout "-+" "-+"))
+         (label-ascii (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-" label))
+         (label-ascii (string-trim label-ascii "-+" "-+"))
+         (name (format "%s-%s-%d" (if (string-empty-p checkout) "root" checkout)
+                       (if (string-empty-p label-ascii) "default" label-ascii) id)))
     (term/ghostel/create-in-split name directory window/right-split-action)))
 
 (defun term/ghostel/toggle-for-project-tab ()
@@ -8859,9 +9029,7 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
   (interactive
    (let* ((directory (project/command-directory))
           (default-directory directory)
-          (entry (progn
-                   (require 'term-sessions-list)
-                   (picker/term/zmx/read "zmx session: " nil)))
+          (entry (picker/term/zmx/read "zmx session: "))
           (name (plist-get entry :name))
           (command
            (when (and current-prefix-arg
@@ -9525,6 +9693,11 @@ suitable interpreter.  No results are written back to the Markdown file."
   (call-interactively #'review/send-all))
 
 (defun picker/review/list ()
+  "Select a queued annotation and visit its source."
+  (interactive)
+  (review/visit (picker/read-source 'review/annotation "Annotation: " #'review/rows)))
+
+(defun review/view ()
   "Display the queued source annotations for review."
   (interactive)
   (let ((buffer (get-buffer-create review/annotations-buffer-name)))
@@ -9868,7 +10041,7 @@ suitable interpreter.  No results are written back to the Markdown file."
        ("q J" . term/ghostel/toggle-for-project-tab)
 
        ("r s" . review/send-all)
-       ("r v" . picker/review/list)
+       ("r v" . review/view)
        ("r l" . picker/review/list)
        ("r L" . review/collect)
        ("r y" . review/copy-identifier)
