@@ -1474,7 +1474,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   "Project creations by raw zmx session name for this Emacs process.")
 
 (defun project/setup/continue ()
-  "Continue project creation from its setup shell at a Bash prompt."
+  "Continue project creation from its project shell at a Bash prompt."
   (interactive)
   (let* ((terminal (current-buffer))
          (name (bound-and-true-p term-sessions-current-name))
@@ -1494,6 +1494,15 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                      (with-temp-buffer
                        (insert-file-contents status-file)
                        (string-trim (buffer-string)))))
+           (quote-argument
+            (lambda (arg)
+              ;; Bash's line editor must receive printable input.
+              (if (string-match-p "[[:cntrl:]]" arg)
+                  (concat "$'"
+                          (mapconcat (lambda (byte) (format "\\%03o" byte))
+                                     (encode-coding-string arg 'utf-8) "")
+                          "'")
+                (shell-quote-argument arg t))))
            queued created-notes failure cleanup-failures)
       (unless status
         (user-error "Waiting for Git in this shell. Run this command again at the Bash prompt"))
@@ -1522,15 +1531,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                       (user-error "The setup shell is no longer attached"))
                     (ghostel-paste-string
                      (concat "project_setup_checkout "
-                             ;; Bash's line editor must receive printable input.
-                             (mapconcat (lambda (arg)
-                                          (if (string-match-p "[[:cntrl:]]" arg)
-                                              (concat "$'"
-                                                      (mapconcat
-                                                       (lambda (byte) (format "\\%03o" byte))
-                                                       (encode-coding-string arg 'utf-8) "")
-                                                      "'")
-                                            (shell-quote-argument arg t)))
+                             (mapconcat quote-argument
                                         (list (expand-file-name "checkout.status" directory)
                                               container target branch (if branches "0" "1"))
                                         " ")
@@ -1585,6 +1586,9 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                        container notes (error-message-string err))))
         (term/zmx/project-setup-report name container
                                        (format "Registered project at %s" container))
+        (with-current-buffer terminal
+          (ghostel-paste-string (concat "cd -- " (funcall quote-argument (or target container))))
+          (ghostel-send-key "return"))
         (let ((origin (plist-get setup :window)))
           (when (and (window-live-p origin)
                      (eq (window-frame origin) (selected-frame))
@@ -1593,16 +1597,6 @@ With PRESERVE, visit the source file's counterpart and numeric position."
           (if target
               (worktree/show container (file-name-as-directory target))
             (project/open container))
-          (let* ((terminal-window (get-buffer-window terminal (selected-frame)))
-                 (choice (condition-case nil
-                             (completing-read "Project setup shell: " '("Close" "Keep") nil t
-                                              nil nil "Keep")
-                           (quit "Keep"))))
-            (if (equal choice "Keep")
-                (pop-to-buffer terminal)
-              (if terminal-window
-                  (quit-window 'kill-buffer terminal-window)
-                (kill-buffer terminal))))
           (when cleanup-failures
             (message "Could not remove setup files: %s" (mapconcat #'identity cleanup-failures ", "))))))))
 
@@ -1616,12 +1610,12 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                          (nth 2 (project/resolve-paths (expand-file-name (concat "./" name) code-root))))))
     (unless container
       (user-error "Invalid project directory name: %s" name))
-    (let* ((entry (term/zmx/project-setup-entry container))
+    (let* ((entry (term/zmx/project-shell-entry container))
            (name (plist-get entry :name)))
       (if (term/zmx/project-setup-reopen entry)
           (if (assoc name project/setup/pending)
               (message "Run M-x project/setup/continue at the Bash prompt")
-            (message "Reopened project setup shell. Use SPC q d to end the session"))
+            (message "Reopened project shell. Use SPC q d to end the session"))
         (when (or (file-exists-p (directory-file-name container))
                   (file-symlink-p (directory-file-name container)))
           (user-error "Code path already exists: %s" container))
@@ -8562,7 +8556,7 @@ When REQUIRE-EXISTING is non-nil, reject names that are not running sessions."
 With RESOLVE-LAUNCH, query a generated session whose launch metadata is missing."
   (let* ((name (term-sessions--entry-name entry))
          (directory (term-sessions--entry-directory entry))
-         (setup-project
+         (shell-project
           (and (not raw)
                (let ((case-fold-search nil))
                  (when (string-match "\\`setup-[0-9a-f]\\{12\\}--\\([A-Za-z0-9_.-]+\\)\\'" name)
@@ -8603,7 +8597,7 @@ With RESOLVE-LAUNCH, query a generated session whose launch metadata is missing.
                         (file-name-nondirectory (directory-file-name worktree)))
                 (or (last parts 2) '("root")))))))
     (concat (cond
-             (setup-project (concat setup-project ".setup"))
+             (shell-project (concat shell-project ".shell"))
              (checkout
               (concat (mapconcat (lambda (part)
                                    (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-" part))
@@ -8745,12 +8739,13 @@ With LOCAL-ONLY, use existing context or query only the local backend."
                           (term-sessions--directory-key directory)))))
         (setq result (term-sessions-open-with-frontend entry nil nil nil))))))
 
-(defun term/zmx/project-setup-entry (container)
-  "Return the stable zmx address for project setup in CONTAINER."
+(defun term/zmx/project-shell-entry (container)
+  "Return the stable zmx address for the project shell in CONTAINER."
   (let* ((path (directory-file-name container))
          (project (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-"
                                             (file-name-nondirectory path)))
          (hash (substring (secure-hash 'sha1 path) 0 12)))
+    ;; Keep the setup session name so the same shell is available after setup.
     (list :type 'zmx
           :name (format "setup-%s--%s" hash (truncate-string-to-width project 18))
           :directory (file-name-directory path))))
@@ -9114,30 +9109,57 @@ a target descriptor and returns non-nil when its backing terminal is live."
           (term/ghostel/resume-input))))
     (send/target/remember target)))
 
-(defun term/zmx/create-for-directory (directory)
-  "Create the persistent zmx terminal for DIRECTORY."
-  (let* ((name (term/name directory "z" 1))
-         (default-directory directory)
-         (descriptor (list :type 'zmx
-                           :name name
-                           :directory directory
-                           :cwd (or (file-remote-p directory 'localname)
-                                    directory)))
-         (display-buffer-overriding-action window/right-split-action))
-    (term-sessions-open descriptor nil)
-    (let ((buffer (current-buffer)))
-      (unless (buffer-live-p buffer)
-        (user-error "Opened zmx terminal did not return a live buffer"))
-      (plist-put descriptor :buffer buffer))))
+(defun term/zmx/create-for-directory (directory &optional project-entry)
+  "Open PROJECT-ENTRY for the managed container DIRECTORY, or its directory shell."
+  (let* ((buffer (when project-entry
+                   (let ((display-buffer-overriding-action window/right-split-action))
+                     (term/zmx/project-setup-reopen project-entry))))
+         (descriptor project-entry))
+    (unless buffer
+      (when project-entry
+        (let* ((repository (expand-file-name ".bare" directory))
+               (worktrees (seq-filter
+                           (lambda (tree)
+                             (ignore-error user-error (worktree/check tree repository)))
+                           (worktree/project/registered-paths directory)))
+               (current (worktree/current)))
+          (when worktrees
+            (setq current (if (member current worktrees)
+                              current
+                            (worktree/check (picker/worktree/read worktrees directory)
+                                            repository)))
+            (project/context/set directory current)
+            (setq directory current))))
+      (setq descriptor (list :type 'zmx
+                             :name (if project-entry
+                                       (plist-get project-entry :name)
+                                     (term/name directory "z" 1))
+                             :directory directory
+                             :cwd (or (file-remote-p directory 'localname) directory)))
+      (let ((default-directory directory)
+            (display-buffer-overriding-action window/right-split-action))
+        (term-sessions-open descriptor nil)
+        (setq buffer (current-buffer))))
+    (unless (buffer-live-p buffer)
+      (user-error "Opened zmx terminal did not return a live buffer"))
+    (plist-put descriptor :buffer buffer)))
 
 (defun term/zmx/toggle-for-directory ()
   "Toggle the persistent zmx terminal for the current project or directory."
   (interactive)
-  (term/toggle-cached
-   'term/zmx/directory-targets
-   (term/context-directory)
-   #'term/zmx/create-for-directory
-   (lambda (target) (buffer-live-p (plist-get target :buffer)))))
+  (let* ((container (project/context/resolve t))
+         (entry (and container (term/zmx/project-shell-entry container))))
+    (when entry
+      (require 'term-sessions-core)
+      (when-let ((buffer (term-sessions--session-buffer
+                          (plist-get entry :name) (plist-get entry :directory) 'zmx)))
+        (setf (alist-get container term/zmx/directory-targets nil nil #'equal)
+              (plist-put entry :buffer buffer))))
+    (term/toggle-cached
+     'term/zmx/directory-targets
+     (or container (term/context-directory))
+     (lambda (key) (term/zmx/create-for-directory key entry))
+     (lambda (target) (buffer-live-p (plist-get target :buffer))))))
 
 (defun term/ghostel/create-for-project-tab (key)
   "Create the Ghostel terminal selected by project/workspace KEY."
