@@ -1474,7 +1474,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   "Project creations by raw zmx session name for this Emacs process.")
 
 (defun project/setup/continue ()
-  "Continue project creation from its project shell at a Bash prompt."
+  "Continue project creation from its project shell at the prompt."
   (interactive)
   (let* ((terminal (current-buffer))
          (name (bound-and-true-p term-sessions-current-name))
@@ -1494,18 +1494,20 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                      (with-temp-buffer
                        (insert-file-contents status-file)
                        (string-trim (buffer-string)))))
+           (fish (equal (file-name-nondirectory (or (getenv "SHELL") "")) "fish"))
            (quote-argument
             (lambda (arg)
-              ;; Bash's line editor must receive printable input.
+              ;; Send printable input even when an argument contains a tab.
               (if (string-match-p "[[:cntrl:]]" arg)
-                  (concat "$'"
-                          (mapconcat (lambda (byte) (format "\\%03o" byte))
-                                     (encode-coding-string arg 'utf-8) "")
-                          "'")
+                  (let ((bytes (encode-coding-string arg 'utf-8)))
+                    (if fish
+                        (mapconcat (lambda (byte) (format "\\X%02x" byte)) bytes "")
+                      (format "\"$(command printf '%%b' '%s')\""
+                              (mapconcat (lambda (byte) (format "\\0%03o" byte)) bytes ""))))
                 (shell-quote-argument arg t))))
            queued created-notes failure cleanup-failures)
       (unless status
-        (user-error "Waiting for Git in this shell. Run this command again at the Bash prompt"))
+        (user-error "Waiting for Git in this shell. Run this command again at the shell prompt"))
       (unless (string-match-p "\\`[0-9]+\\'" status)
         (user-error "Invalid Git status in %s" status-file))
       (condition-case err
@@ -1530,12 +1532,17 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                     (unless (process-live-p (get-buffer-process terminal))
                       (user-error "The setup shell is no longer attached"))
                     (ghostel-paste-string
-                     (concat "project_setup_checkout "
-                             (mapconcat quote-argument
-                                        (list (expand-file-name "checkout.status" directory)
-                                              container target branch (if branches "0" "1"))
-                                        " ")
-                             "; printf '%s\\n' 'Run M-x project/setup/continue at the Bash prompt'"))
+                     (concat
+                      (mapconcat quote-argument
+                                 (list (or (executable-find "bash")
+                                           (user-error "Bash is required for project setup"))
+                                       "-c"
+                                       "source \"$0\" && project_setup_checkout \"$@\""
+                                       (expand-file-name "project-setup.bash" config/directory)
+                                       (expand-file-name "checkout.status" directory)
+                                       container target branch (if branches "0" "1"))
+                                 " ")
+                      "; printf '%s\\n' 'Run M-x project/setup/continue at the shell prompt'"))
                     ;; Once Return is sent, only the shell can confirm Git has stopped.
                     (setcdr record (plist-put setup :target target))
                     (setq queued t)
@@ -1557,6 +1564,12 @@ With PRESERVE, visit the source file's counterpart and numeric position."
               (file-error (push (format "%s (%s)" path (error-message-string err))
                                 cleanup-failures))))))
       (when failure
+        (unless (file-directory-p container)
+          (when-let* ((view (plist-get setup :view))
+                      ((buffer-live-p view))
+                      ((not (buffer-modified-p view))))
+            (kill-buffer view))
+          (project/context/rebase-tabs container nil (plist-get setup :prior-contexts)))
         (term/zmx/project-setup-report
          name container
          (if cleanup-failures
@@ -1569,7 +1582,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                         (error-message-string failure) (mapconcat #'identity cleanup-failures ", "))
           (signal (car failure) (cdr failure))))
       (if queued
-          (message "Run M-x project/setup/continue at the Bash prompt to finish")
+          (message "Run M-x project/setup/continue at the shell prompt to finish")
         (term/zmx/project-setup-report name container (format "Project notes at %s" notes))
         (condition-case err
             (progn
@@ -1588,7 +1601,8 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                                        (format "Registered project at %s" container))
         (with-current-buffer terminal
           (ghostel-paste-string (concat "cd -- " (funcall quote-argument (or target container))))
-          (ghostel-send-key "return"))
+          (ghostel-send-key "return")
+          (setq default-directory (file-name-as-directory (or target container))))
         (let ((origin (plist-get setup :window)))
           (when (and (window-live-p origin)
                      (eq (window-frame origin) (selected-frame))
@@ -1601,7 +1615,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
             (message "Could not remove setup files: %s" (mapconcat #'identity cleanup-failures ", "))))))))
 
 (defun project/create ()
-  "Start or reopen setup of a scoped project in a persistent Bash shell."
+  "Switch to a scoped project and start or reopen its persistent setup shell."
   (interactive)
   (let* ((scope (project/read-scope))
          (code-root (expand-file-name (cadr (assoc scope project/roots))))
@@ -1611,11 +1625,10 @@ With PRESERVE, visit the source file's counterpart and numeric position."
     (unless container
       (user-error "Invalid project directory name: %s" name))
     (let* ((entry (term/zmx/project-shell-entry container))
-           (name (plist-get entry :name)))
-      (if (term/zmx/project-setup-reopen entry)
-          (if (assoc name project/setup/pending)
-              (message "Run M-x project/setup/continue at the Bash prompt")
-            (message "Reopened project shell. Use SPC q d to end the session"))
+           (name (plist-get entry :name))
+           (running (term/zmx/running-project-shell entry))
+           command)
+      (unless running
         (when (or (file-exists-p (directory-file-name container))
                   (file-symlink-p (directory-file-name container)))
           (user-error "Code path already exists: %s" container))
@@ -1624,28 +1637,48 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                (origin (selected-window)))
           (when (and reused (not (yes-or-no-p (format "Reuse existing notes at %s? " notes))))
             (user-error "Project creation canceled"))
-          (let* ((url (read-string "Git URL (leave blank for an empty repository): "))
-                 (directory (make-temp-file "project-setup-" t))
-                 (setup (list :container container :notes notes :reused reused
-                              :status-directory directory :window origin
-                              :tab (tab/identity (assq 'current-tab (tab-bar-tabs)))
-                              :target nil))
-                 command)
+          (let* ((bash (or (executable-find "bash") (user-error "Bash is required for project setup")))
+                 (url (read-string "Git URL (leave blank for an empty repository): "))
+                 (directory (make-temp-file "project-setup-" t)))
             (condition-case err
                 (progn
-                  (setq command (term/zmx/project-setup-command directory container url))
+                  (setq command (term/zmx/project-setup-command bash directory container url))
                   (make-directory code-root t)
                   (make-directory container))
               ((error quit)
                (delete-directory directory t)
                (signal (car err) (cdr err))))
-            (setf (alist-get name project/setup/pending nil nil #'equal) setup)
-            (condition-case err
-                (term-sessions-open-with-frontend entry command 'ghostel t)
-              ((error quit)
-               (user-error "Could not open setup shell for %s: %s. Kept the code path because Git may have started"
-                           container (error-message-string err))))
-            (message "Run M-x project/setup/continue at the Bash prompt")))))))
+            (setf (alist-get name project/setup/pending nil nil #'equal)
+                  (list :container container :notes notes :reused reused
+                        :status-directory directory :window origin
+                        :tab (tab/identity (assq 'current-tab (tab-bar-tabs)))
+                        :target nil)))))
+      (when (and (file-directory-p container)
+                 (or (not running) (not (equal container (project/context/resolve t)))))
+        (let ((view (dired-noselect container))
+              (record (assoc name project/setup/pending)))
+          (when record
+            (let* ((tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
+                   (setup (cdr record))
+                   (prior (plist-get setup :prior-contexts)))
+              (unless (assq tab prior)
+                (push (list tab (project/context/resolve t) (worktree/current)) prior))
+              (setcdr record (plist-put (plist-put setup :view view) :prior-contexts prior))))
+          (switch-to-buffer view)
+          (project/context/set container nil)))
+      (let ((display-buffer-overriding-action window/right-split-action))
+        (if running
+            (term/zmx/open running)
+          (condition-case err
+              (term-sessions-open-with-frontend entry command 'ghostel t)
+            ((error quit)
+             (user-error "Could not open setup shell for %s: %s. Kept the code path because Git may have started"
+                         container (error-message-string err))))))
+      (setf (alist-get container term/zmx/directory-targets nil nil #'equal)
+            (plist-put entry :buffer (current-buffer)))
+      (if (assoc name project/setup/pending)
+          (message "Run M-x project/setup/continue at the shell prompt")
+        (message "Reopened project shell. Use SPC q d to end the session")))))
 
 (defvar-keymap project/actions-map
   "o" #'project/open-in-tabs
@@ -1757,16 +1790,20 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   (seq-filter (lambda (root) (project/path/within-p root code))
               (project/index/remembered-roots)))
 
-(defun project/context/rebase-tabs (source destination)
-  "Move tab context from SOURCE to DESTINATION, or clear it if absent."
+(defun project/context/rebase-tabs (source destination &optional prior-contexts)
+  "Move tab context from SOURCE to DESTINATION, or restore PRIOR-CONTEXTS.
+If DESTINATION and a tab's prior context are absent, clear its context."
   (dolist (frame (frame-list))
     (let ((tabs (tab-bar-tabs frame)))
       (dolist (tab tabs)
         (when (equal (alist-get 'my/project-container (cdr tab)) source)
-          (let ((tree (alist-get 'worktree/current (cdr tab))))
-            (setf (alist-get 'my/project-container (cdr tab)) destination
+          (let ((tree (alist-get 'worktree/current (cdr tab)))
+                (prior (assq (alist-get 'tab/identity (cdr tab)) prior-contexts)))
+            (setf (alist-get 'my/project-container (cdr tab)) (or destination (nth 1 prior))
                   (alist-get 'worktree/current (cdr tab))
-                  (and destination (project/path/rebase tree source destination))))))
+                  (if destination
+                      (project/path/rebase tree source destination)
+                    (nth 2 prior))))))
       (tab-bar-tabs-set tabs frame))))
 
 (defun worktree/repair-after-move (code worktrees)
@@ -8750,45 +8787,42 @@ With LOCAL-ONLY, use existing context or query only the local backend."
           :name (format "setup-%s--%s" hash (truncate-string-to-width project 18))
           :directory (file-name-directory path))))
 
-(defun term/zmx/project-setup-reopen (entry)
-  "Attach to ENTRY if its setup shell is still running and return its buffer."
+(defun term/zmx/running-project-shell (entry)
+  "Return an attachable ENTRY if its project shell is still running."
   (require 'term-sessions-zmx)
   (let* ((directory (plist-get entry :directory))
          (default-directory (if (file-directory-p directory)
                                 directory
                               temporary-file-directory)))
     (when (term-sessions--active-p (plist-get entry :name))
-      (term/zmx/open (plist-put (copy-sequence entry) :directory default-directory))
-      (current-buffer))))
+      (plist-put (copy-sequence entry) :directory default-directory))))
 
-(defun term/zmx/project-setup-command (status-directory container url)
-  "Prepare the startup command for a Bash setup shell in zmx."
+(defun term/zmx/project-setup-command (bash status-directory container url)
+  "Prepare a zmx command that runs Git before starting the default shell."
   (require 'ghostel)
   (ghostel--load-module t)
   (require 'term-sessions-frontends)
-  (let* ((bash (or (executable-find "bash") (user-error "Bash is required for project setup")))
-         (startup (expand-file-name "bashrc" status-directory))
-         (integration (expand-file-name "etc/shell/ghostel.bash"
-                                        (ghostel--resource-root)))
+  (let* ((startup (expand-file-name "prepare.bash" status-directory))
          (runner (expand-file-name "project-setup.bash" config/directory)))
-    (unless (and (file-readable-p integration) (file-readable-p runner))
-      (user-error "Missing Bash setup scripts at %s or %s" integration runner))
+    (unless (file-readable-p runner)
+      (user-error "Missing Bash setup script at %s" runner))
     (with-temp-file startup
-      (insert "source " (shell-quote-argument integration) "\n"
-              "source " (shell-quote-argument runner) " || return\n"
-              "rm -f -- " (shell-quote-argument startup) "\n"
-              (mapconcat #'shell-quote-argument
+      (insert "trap ':' INT\n"
+              "source " (shell-quote-argument runner t) "\n"
+              "rm -f -- " (shell-quote-argument startup t) "\n"
+              (mapconcat (lambda (arg) (shell-quote-argument arg t))
                          (list "project_setup_prepare"
                                (expand-file-name "prepare.status" status-directory)
                                (expand-file-name "branches" status-directory)
                                container url)
                          " ")
               "\n"
-              "printf '\\nIn Emacs, run M-x project/setup/continue at the Bash prompt.\\n'\n"))
-    (combine-and-quote-strings (list bash "--rcfile" startup "-i"))))
+              "printf '\\nIn Emacs, run M-x project/setup/continue at the shell prompt.\\n'\n"
+              "exec -l \"${SHELL:-/bin/sh}\"\n"))
+    (combine-and-quote-strings (list bash startup))))
 
 (defun term/zmx/project-setup-report (name container text)
-  "Display TEXT in setup session NAME without sending input to Bash."
+  "Display TEXT in setup session NAME without sending shell input."
   (let ((default-directory (file-name-directory (directory-file-name container))))
     (condition-case nil
         (term-sessions--zmx "print" name (concat "\r\n" (string-replace "\n" "\r\n" text) "\r\n"))
@@ -9111,9 +9145,11 @@ a target descriptor and returns non-nil when its backing terminal is live."
 
 (defun term/zmx/create-for-directory (directory &optional project-entry)
   "Open PROJECT-ENTRY for the managed container DIRECTORY, or its directory shell."
-  (let* ((buffer (when project-entry
+  (let* ((running (and project-entry (term/zmx/running-project-shell project-entry)))
+         (buffer (when running
                    (let ((display-buffer-overriding-action window/right-split-action))
-                     (term/zmx/project-setup-reopen project-entry))))
+                     (term/zmx/open running)
+                     (current-buffer))))
          (descriptor project-entry))
     (unless buffer
       (when project-entry

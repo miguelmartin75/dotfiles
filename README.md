@@ -100,13 +100,12 @@ actions on marked rows, and `g r` to refresh.
 copies the exact zmx session name. Use `M-x term-sessions-list` for the
 sortable session table and `SPC r v` for the full review queue.
 
-`SPC p c` starts project creation in an interactive zmx shell such as
-`demo.shell`. When Bash returns to its prompt, run
-`M-x project/setup/continue` to select the checkout, then run it again
-after checkout to create notes and register the project. The shell moves
-into the checkout and stays available through `Cmd+j`, which toggles the
-default shell for the managed project. Use `SPC q d` to stop the session.
-Run `SPC p c` with the same scope and name to reopen an in-progress shell.
+`SPC p c` switches to the new project and starts Git in a zmx session such
+as `demo.shell`. `Cmd+j` toggles that shell during and after setup. At the
+login-shell prompt, run `M-x project/setup/continue` to select the checkout.
+Run it again after checkout to create notes and register the project. The
+shell moves into the checkout and stays open. Use `SPC q d` to stop it, or
+run `SPC p c` with the same scope and name to reopen an in-progress session.
 
 Use `SPC f y` to copy the visiting file's full path or the file at point in
 Dired. Dired also supports `C-c w`. Use `SPC b y` to copy the buffer name,
