@@ -15,6 +15,12 @@ Current classification is `done`.
   command loop, installed and missing servers, alternatives, project reuse,
   reload, and live loopback TRAMP discovery. The follow-up review found no
   P0 through P2 issues. This plan update records validation only.
+- The project shell follow-up is in
+  [7c8f2a1](https://github.com/miguelmartin75/dotfiles/commit/7c8f2a19df30d9d8cd4cf289b1a66c8f74b85f0c).
+  Batch validation and the final review covered the project switch, shell
+  toggle, login shell, reattachment, and cross-tab failure recovery. The
+  final review found no P0 through P2 issues. The commit that adds this
+  record documents validation only.
 - Phase 1 fresh-profile startup installed all direct dependencies and the
   Ghostel native module. The pinned source files loaded with competing archive
   and built-in copies present. Startup and reload preserved the init bytes.
@@ -77,6 +83,25 @@ the server on the project host after local variables have been applied. If the
 server is absent, the buffer opens without an Eglot prompt or startup warning.
 `SPC c l` remains available for manual connections. Batch checks with a real
 `ty` server and a disposable TRAMP host passed for both availability cases.
+
+## Project shell follow-up
+
+### Phase 1: Select the new project and use its login shell
+
+Project creation switches the current editor pane to the new container and
+records the attached shell for the project before Git finishes. The zmx session
+runs preparation in the foreground, then starts the default login shell.
+Checkout runs the Bash helper from that shell and leaves it in the checkout.
+
+Status is complete. Batch Emacs used local Git and isolated zmx sessions.
+The Super-j event hid and showed the same shell from the editor and terminal
+while setup was pending and after checkout. Zsh, Bash, and Dash completed
+checkout with a tab in the project directory name. Fresh Emacs reattached
+to the same session. The reviews led to restoring each tab's prior project
+on failure and using portable quoting for control characters in POSIX shells.
+Failed and interrupted clones retained their shell and output. The pinned
+term-sessions suite passed 120 tests. The physical macOS key event and live
+profile remain unverified.
 
 ## Complete target outline
 
