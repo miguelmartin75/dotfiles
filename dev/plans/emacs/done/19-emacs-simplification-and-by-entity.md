@@ -21,6 +21,12 @@ Current classification is `done`.
   toggle, login shell, reattachment, and cross-tab failure recovery. The
   final review found no P0 through P2 issues. The commit that adds this
   record documents validation only.
+- The project locations and setup follow-up is in
+  [efe6607](https://github.com/miguelmartin75/dotfiles/commit/efe6607e039624037b6490e710f138a431471f34).
+  Batch and loopback tests covered attachment, detachment, selected-host
+  routing, bare-repository reuse, optional checkout, and refreshed refs.
+  The final review found no P0 through P2 issues. The commit that adds this
+  record documents validation only.
 - Phase 1 fresh-profile startup installed all direct dependencies and the
   Ghostel native module. The pinned source files loaded with competing archive
   and built-in copies present. Startup and reload preserved the init bytes.
@@ -102,6 +108,39 @@ on failure and using portable quoting for control characters in POSIX shells.
 Failed and interrupted clones retained their shell and output. The pinned
 term-sessions suite passed 120 tests. The physical macOS key event and live
 profile remain unverified.
+
+## Project locations and setup follow-up
+
+### Phase 1 - Open an existing checkout on one machine
+
+Status is complete. Discover conventional local containers. Save explicit checkout
+locations by scope, project name, and machine. Extend Create with Attach
+existing directory and use the SSH aliases already offered by the remote
+file picker. Open selects one location and keeps it in the tab so files,
+Git, and terminal commands use the same checkout. Notes use the logical
+project identity. Detaching an external checkout removes the association.
+
+Batch checks exercised local and TRAMP attachments, selection of one machine,
+shared notes, shell routing by project and checkout, and Embark detach. Guard
+checks covered saved directories inside code and notes paths. A loopback SSH
+fixture used a prestarted remote zmx backend because the unprivileged macOS
+sshd cannot initialize PTY login accounting. Physical macOS key input remains
+unverified.
+
+### Phase 2 - Finish project setup before the initial checkout
+
+Status is complete. Publish and register a completed bare repository independently
+of checkout. Resume completed clones from Create and offer Skip checkout
+with branch selection. Refresh refs asynchronously before the later
+branch picker, using the existing zmx shell and the exact selected checkout.
+
+Batch Emacs and Git fixtures covered successful preparation, interrupted and
+failed stages, competing preparation attempts, reuse of a finished bare
+clone, registration without a worktree, and deferral past an active minibuffer.
+Live zmx checks covered fetch before branch selection, pruned remote refs,
+opening the newly selected worktree, moving the existing shell into it, and
+recovery from a disconnected Ghostel frontend. The pinned term-sessions suite
+passed all 120 tests.
 
 ## Complete target outline
 
