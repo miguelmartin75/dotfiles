@@ -27,6 +27,10 @@ Current classification is `done`.
   routing, bare-repository reuse, optional checkout, and refreshed refs.
   The final review found no P0 through P2 issues. The commit that adds this
   record documents validation only.
+- The selected-machine Project Open follow-up is in
+  [60a981d](https://github.com/miguelmartin75/dotfiles/commit/60a981d6852e5f867c557c52a889699b3f974c36).
+  Batch and loopback SSH tests and the final correctness review validated
+  that revision. The commit that adds this record documents validation only.
 - Phase 1 fresh-profile startup installed all direct dependencies and the
   Ghostel native module. The pinned source files loaded with competing archive
   and built-in copies present. Startup and reload preserved the init bytes.
@@ -141,6 +145,53 @@ Live zmx checks covered fetch before branch selection, pruned remote refs,
 opening the newly selected worktree, moving the existing shell into it, and
 recovery from a disconnected Ghostel frontend. The pinned term-sessions suite
 passed all 120 tests.
+
+### Phase 3 - Prepare a project on the machine selected by Open
+
+Status is complete.
+
+`SPC p o` selects a logical project and a machine. The picker offers saved
+machines and SSH aliases and accepts a hostname or `user@host`. Reuse a
+managed bare repository or an exact existing checkout on that machine.
+For an unused path, prefill the clone prompt from the local Git origin and
+run the existing bare setup in the selected machine's persistent zmx shell.
+Save the location once Git publishes `.bare` and open the shared project
+overview. Worktrees remain optional and worktree actions use the selected
+machine. Migrate existing attachments to checkout locations.
+
+Validate in batch Emacs with disposable SQLite, Git, and loopback SSH fixtures.
+The phase is complete when a new location opens with its shared overview
+and shell, reopening reuses the saved location, and worktree creation
+fetches and checks out on the selected host. Failed clones must remain
+retryable through Open and must leave the location unsaved. Unreachable
+machines, denied directories, and occupied paths must report the failure.
+Keep local Open, Create, and existing attachments working.
+
+The first review found stale asynchronous opens on a shared overview,
+customized catalog paths at risk, changed local Open and remote copy
+behavior, missing tabs in batch opens, and a setup path race. The revised
+implementation keeps the catalog setting, checks which Open request still
+owns the pane, opens requested background tabs, preserves local and copy
+behavior, and checks the path again before setup.
+
+The next reviews covered repository publication, metadata permissions, and
+the distinction between saved and current attached checkouts. A competing
+`.bare` path now fails preparation and releases the claim. When an attached
+project switches to a linked worktree, its Git commands, shell, buffer picker,
+and code-root copy follow that worktree. The saved location remains the
+original attachment. Existing checkout aliases resolve to the checkout root
+before saving, so the project buffer picker includes the files opened there.
+
+Batch Emacs covered startup and reload, migration of a customized catalog,
+original Create and Attach workflows, retry after a failed clone, setup
+completion after an active minibuffer, stale Open requests, and background
+tabs. Git fixtures checked a competing `.bare` path, an occupied directory,
+permission errors, and branching from the active linked checkout. Live
+loopback SSH exercised a typed host, a checkout symlink, bare preparation,
+overview opening, shell toggling, saved-location reuse, branch fetch, and
+worktree creation, copy, move, and removal. All 120 pinned term-sessions tests
+passed. The final review found no P0 through P2 issues. SSH validation used a
+disposable loopback host.
 
 ## Complete target outline
 
