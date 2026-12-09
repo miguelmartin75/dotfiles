@@ -156,6 +156,33 @@ Use a small number of dependency-ordered sections named `Phase`. Each phase must
 
 Keep work that must be implemented and checked together in one phase. Add another phase only for required work that depends on an earlier result or check; do not add phases for possible future work. Keep phase status current during execution.
 
+### Plan opening
+
+Start each plan with these sections in order:
+
+1. `## Problem and motivation` — Describe the current problem and why it matters.
+2. `## Goals and non-goals` — List intended outcomes under `### Goals` and explicit exclusions under `### Non-goals`.
+3. `## Final state` — Summarize the intended behavior. Show the affected file tree, then the key code changes.
+
+For each key file whose core behavior changes, pair `Before <path>` and `After <path>` language-tagged code blocks. Quote the current code and show the proposed replacement. Include only enough context to see the change.
+
+### File tree
+
+- Use a fenced `text` tree rooted at the repository. Indent children by four spaces. End directory names with `/`. Leave unchanged parents unannotated.
+- Give each changed path one status and reason, inline or immediately above the bare path. Show moves only at the destination, with the old repository-relative path.
+
+```text
+src/
+    defaults.py  # added: supply initial settings
+    loader.py  # modified: read the initial settings
+    cli.py  # moved (from scripts/cli.py): keep the entry point with the package
+    # old_cli.py  # deleted: cli.py replaces this entry point
+    # deleted:
+    # The loader now reads defaults directly.
+    # No callers use this fallback.
+    fallback.py
+```
+
 ## Formatting
 
 - Use blank lines to separate logical steps and control-flow blocks, keeping
