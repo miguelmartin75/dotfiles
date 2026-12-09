@@ -46,10 +46,16 @@ project_setup_prepare() (
         (set -x; git init --bare -- "$staging/.bare") || exit "$?"
     fi
 
-    mv -n -- "$staging/.bare" "$container" || exit "$?"
-    if [[ ! -d "$staging/.bare" ]]; then
-        project_setup_status "$result" prepared
+    if [[ -e "$container/.git" || -L "$container/.git" ]]; then
+        printf 'A checkout already exists at %s\n' "$container" >&2
+        exit 1
     fi
+    mv -n -- "$staging/.bare" "$container" || exit "$?"
+    if [[ -d "$staging/.bare" ]]; then
+        printf 'The repository path already exists: %s\n' "$container/.bare" >&2
+        exit 1
+    fi
+    project_setup_status "$result" prepared
 )
 
 project_setup_checkout() (

@@ -966,7 +966,7 @@ A non-nil symbol DEFAULT makes the prompted selection a symbol."
                        (directory :tag "Notes root"))))
 
 (defcustom project/attachment-file (locate-user-emacs-file "project-attachments.sqlite")
-  "SQLite file for explicitly attached project checkouts."
+  "SQLite file for saved project locations."
   :type 'file)
 
 (defun project/valid-name-p (name)
@@ -1048,42 +1048,66 @@ CODE and NOTES are absolute directory names. A path need not exist."
                       (car arguments) directory status (string-trim output)))
         output))))
 
-(defun project/attachment/database ()
-  "Open the local attachment database and initialize its schema."
+(defun project/location/database ()
+  "Open the local location database and migrate any saved attachments."
   (let ((database (with-file-modes #o600 (sqlite-open project/attachment-file))))
     (condition-case err
         (progn
-          (sqlite-execute database
-                          "CREATE TABLE IF NOT EXISTS attachments (
-                             scope TEXT NOT NULL, name TEXT NOT NULL,
-                             machine TEXT NOT NULL, checkout TEXT NOT NULL,
-                             PRIMARY KEY (scope, name, machine))")
+          (unless (sqlite-select database
+                                 "SELECT name FROM sqlite_schema
+                                  WHERE type = 'table' AND name = 'locations'")
+            ;; Closing the database rolls back an interrupted migration.
+            (sqlite-execute database "BEGIN IMMEDIATE")
+            (sqlite-execute database
+                            "CREATE TABLE IF NOT EXISTS locations (
+                               scope TEXT NOT NULL, name TEXT NOT NULL,
+                               machine TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL,
+                               PRIMARY KEY (scope, name, machine))")
+            (when (sqlite-select database
+                                 "SELECT name FROM sqlite_schema
+                                  WHERE type = 'table' AND name = 'attachments'")
+              (sqlite-execute database
+                              "INSERT INTO locations (scope, name, machine, kind, path)
+                               SELECT scope, name, machine, 'checkout', checkout FROM attachments")
+              (sqlite-execute database "DROP TABLE attachments"))
+            (sqlite-commit database))
           database)
-      (error
+      ((error quit)
        (sqlite-close database)
        (signal (car err) (cdr err))))))
 
-(defun project/attachments (container)
-  "Return saved (MACHINE . CHECKOUT) pairs for logical CONTAINER."
+(defun project/locations (container)
+  "Return saved (MACHINE KIND PATH) rows for logical CONTAINER."
   (when-let* ((paths (project/resolve-paths container))
               ((file-exists-p project/attachment-file))
-              (database (project/attachment/database)))
+              (database (project/location/database)))
     (unwind-protect
-        (cl-loop for (machine checkout) in
-                 (sqlite-select database
-                                "SELECT machine, checkout FROM attachments
-                                 WHERE scope = ? AND name = ? ORDER BY machine"
-                                (seq-take paths 2))
-                 collect (cons machine checkout))
+        (sqlite-select database
+                       "SELECT machine, kind, path FROM locations
+                        WHERE scope = ? AND name = ? ORDER BY machine"
+                       (seq-take paths 2))
       (sqlite-close database))))
 
-(defun project/attached-projects ()
-  "Return canonical project anchors for all saved attachments."
+(defun project/location/save (container location)
+  "Save LOCATION for CONTAINER, keeping any other path already on that machine."
+  (let ((database (project/location/database)))
+    (unwind-protect
+        (unless (= 1 (sqlite-execute database
+                                     "INSERT INTO locations (scope, name, machine, kind, path)
+                                      VALUES (?, ?, ?, ?, ?)
+                                      ON CONFLICT (scope, name, machine) DO UPDATE SET kind = excluded.kind
+                                      WHERE locations.path = excluded.path"
+                                     (append (seq-take (project/resolve-paths container) 2) location)))
+          (user-error "Detach the location on %s before saving another path" (car location)))
+      (sqlite-close database))))
+
+(defun project/projects-with-locations ()
+  "Return canonical logical anchors for projects with saved locations."
   (when (file-exists-p project/attachment-file)
-    (let ((database (project/attachment/database)))
+    (let ((database (project/location/database)))
       (unwind-protect
           (cl-loop for (scope name) in
-                   (sqlite-select database "SELECT DISTINCT scope, name FROM attachments")
+                   (sqlite-select database "SELECT DISTINCT scope, name FROM locations")
                    for code-root = (cadr (assoc scope project/roots))
                    for paths = (and code-root (project/valid-name-p name)
                                     (project/resolve-paths
@@ -1104,10 +1128,24 @@ CODE and NOTES are absolute directory names. A path need not exist."
                 destinations))))
     (delete-dups (nreverse destinations))))
 
+(defun project/machine-prefix (machine)
+  "Return the SSH path prefix for MACHINE, or nil for Local."
+  (unless (equal machine "Local")
+    (unless (string-match-p
+             "\\`\\(?:[[:alnum:]_.-]+@\\)?[[:alnum:]_][[:alnum:]_.-]*\\'" machine)
+      (user-error "Enter Local, an SSH alias, hostname, or user@host"))
+    (concat "/sshx:" machine ":")))
+
 (defun project/attachment/require-checkout (checkout)
   "Return the exact Git top-level directory at CHECKOUT."
   (unless (file-accessible-directory-p checkout)
     (user-error "Checkout is inaccessible: %s" checkout))
+  (let ((git (expand-file-name ".git" checkout)))
+    (when (and (file-exists-p git)
+               (not (if (file-directory-p git)
+                        (file-accessible-directory-p git)
+                      (file-readable-p git))))
+      (user-error "Permission denied accessing Git metadata: %s" git)))
   (let ((root (concat (file-remote-p checkout)
                       (string-remove-suffix "\n"
                                             (project/git/run checkout "rev-parse" "--show-toplevel")))))
@@ -1117,15 +1155,22 @@ CODE and NOTES are absolute directory names. A path need not exist."
 
 (defun project/code/require-container (container)
   "Return the managed bare repository's conventional CONTAINER or signal."
-  (let* ((code (nth 2 (project/resolve-paths container)))
-         (bare (and code (expand-file-name ".bare" code))))
-    (unless (and bare (file-directory-p bare)
+  (project/location/require-managed
+   (or (nth 2 (project/resolve-paths container))
+       (user-error "No managed bare repository in %s" container))))
+
+(defun project/location/require-managed (path)
+  "Return PATH if it contains a managed .bare repository."
+  (let ((bare (expand-file-name ".bare" path)))
+    (when (and (file-directory-p bare) (not (file-accessible-directory-p bare)))
+      (user-error "Permission denied accessing Git metadata: %s" bare))
+    (unless (and (file-directory-p bare)
                  (not (file-symlink-p bare))
                  (equal "true" (string-trim
-                                (project/git/run code (concat "--git-dir=" bare)
+                                (project/git/run path "--git-dir=.bare"
                                                 "rev-parse" "--is-bare-repository"))))
-      (user-error "No managed bare repository in %s" container))
-    code))
+      (user-error "No managed bare repository in %s" path))
+    path))
 
 (defun project/find-container (directory)
   "Recognize a managed code container only when DIRECTORY is its root."
@@ -1166,47 +1211,58 @@ ROOT can also be a worktree root found by the stock VC backend."
 
 (defun worktree/check (tree repository)
   "Return the registered TREE if the actual checkout belongs to REPOSITORY."
-  (unless (and (file-accessible-directory-p tree)
-               (file-equal-p tree (string-remove-suffix "\n"
-                                   (project/git/run tree "rev-parse" "--show-toplevel")))
-               (file-equal-p repository (string-remove-suffix "\n"
-                                         (project/git/run tree "rev-parse" "--path-format=absolute"
-                                                         "--git-common-dir"))))
-    (user-error "Registered checkout %s is inaccessible or does not belong to %s" tree repository))
+  (let ((remote (file-remote-p tree)))
+    (unless (and (file-accessible-directory-p tree)
+                 (file-equal-p tree (concat remote (string-remove-suffix "\n"
+                                                    (project/git/run tree "rev-parse" "--show-toplevel"))))
+                 (file-equal-p repository (concat remote (string-remove-suffix "\n"
+                                                          (project/git/run tree "rev-parse" "--path-format=absolute"
+                                                                           "--git-common-dir")))))
+      (user-error "Registered checkout %s is inaccessible or does not belong to %s" tree repository)))
   tree)
 
 (defun worktree/git/registered-paths (directory &rest options)
   "Read all registered non-bare worktrees in DIRECTORY with Git OPTIONS."
-  (let ((output (apply #'project/git/run directory
+  (let ((remote (file-remote-p directory))
+        (output (apply #'project/git/run directory
                        (append options '("worktree" "list" "--porcelain" "-z")))))
     (cl-loop for entry in (split-string output "\0\0" t)
              for fields = (split-string entry "\0" t)
              for path = (string-remove-prefix "worktree " (car fields))
              unless (member "bare" (cdr fields))
-             collect (file-name-as-directory (file-truename path)))))
+             collect (file-name-as-directory (file-truename (concat remote path))))))
 
-(defun worktree/project/registered-paths (container)
-  "Return all registered non-bare worktree paths of CONTAINER."
-  (worktree/git/registered-paths (project/code/require-container container) "--git-dir=.bare"))
+(defun worktree/project/registered-paths (directory)
+  "Return all registered non-bare worktree paths of managed DIRECTORY."
+  (worktree/git/registered-paths (project/location/require-managed directory) "--git-dir=.bare"))
 
-(defun worktree/find-enclosing (container path)
-  "Find the deepest live registered checkout of CONTAINER containing PATH."
-  (let ((repository (expand-file-name ".bare" container)))
-    (seq-find (lambda (tree)
-                (and (project/path/under-truename-p path tree)
-                     (ignore-error user-error (worktree/check tree repository))))
-              (seq-sort-by #'length #'> (worktree/project/registered-paths container)))))
+(defun worktree/find-enclosing (directory path)
+  "Find the deepest live registered checkout of managed DIRECTORY containing PATH."
+  (when (equal (file-remote-p path) (file-remote-p directory))
+    (let ((repository (expand-file-name ".bare" directory)))
+      (seq-find (lambda (tree)
+                  (and (project/path/under-truename-p path tree)
+                       (ignore-error user-error (worktree/check tree repository))))
+                (seq-sort-by #'length #'> (worktree/project/registered-paths directory))))))
 
-(defun project/context/set (container worktree &optional attached)
-  "Set the current tab's CONTAINER and its WORKTREE or ATTACHED checkout."
+(defun project/context/set (container worktree &optional location)
+  "Set the tab's logical CONTAINER, optional WORKTREE, and selected LOCATION."
   (tab/set-current-property 'my/project-container container)
   (tab/set-current-property 'worktree/current worktree)
-  (tab/set-current-property 'my/project-attachment attached)
-  (or attached worktree))
+  (tab/set-current-property 'project/location location)
+  (or worktree (and (equal (cadr location) "checkout") (nth 2 location))))
 
-(defun project/attached-checkout ()
-  "Return the exact attached checkout selected in the current tab."
-  (tab/current-property 'my/project-attachment))
+(defun project/current-location (&optional container)
+  "Return the tab's saved location, if it belongs to CONTAINER when given."
+  (when (or (not container) (equal container (tab/current-property 'my/project-container)))
+    (tab/current-property 'project/location)))
+
+(defun project/location/checkout (location &optional container)
+  "Return the active checkout of attached LOCATION, or its saved path."
+  (when (equal (cadr location) "checkout")
+    (or (and (equal location (project/current-location container))
+             (worktree/current))
+        (nth 2 location))))
 
 (defun worktree/current ()
   "Return the selected worktree of the current tab."
@@ -1272,8 +1328,8 @@ Notes can identify their project even if its code container is missing."
          (project/setup/ready-p container))))
 
 (defun project/open-candidates ()
-  "Return local discoveries and saved attachments grouped by logical project."
-  (let ((candidates (project/format-labels (project/attached-projects))))
+  "Return local discoveries and saved locations grouped by logical project."
+  (let ((candidates (project/format-labels (project/projects-with-locations))))
     (dolist (scope project/roots)
       (let ((root (expand-file-name (cadr scope))))
         (when (and (not (file-remote-p root))
@@ -1306,10 +1362,11 @@ ask for a project unless NO-PROMPT is non-nil.
 With NO-UPDATE, defer tab changes until the caller completes its operation."
   (let* ((selected (tab/current-property 'my/project-container))
          (worktree (worktree/current))
-         (attached (project/attached-checkout))
+         (selected-location (project/current-location))
+         (directory (or (project/location/checkout selected-location) (nth 2 selected-location)))
          (path (or buffer-file-name default-directory))
          (location (unless (equal (bound-and-true-p term-sessions-current-name) "projects-index")
-                     (if (and attached (string-prefix-p attached (file-name-as-directory path)))
+                     (if (and directory (string-prefix-p directory (file-name-as-directory path)))
                          (list selected nil)
                        (project/resolve-location path))))
          (container (car location)))
@@ -1318,8 +1375,10 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
       (let ((same-project (equal selected container))
             (actual-worktree (cadr location)))
         (project/context/set container
-                             (or actual-worktree (and same-project worktree))
-                             (and same-project (not actual-worktree) attached))))
+                             (if (and same-project selected-location)
+                                 worktree
+                               (or actual-worktree (and same-project worktree)))
+                             (and same-project selected-location))))
      (container)
      (selected (setq container selected))
      ((not no-prompt)
@@ -1329,61 +1388,88 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
         (project/context/set container nil))))
     container))
 
-(defun worktree/candidates (container worktrees)
-  "Label WORKTREES, associating them with CONTAINER when available."
+(defun worktree/candidates (container worktrees &optional location)
+  "Label WORKTREES, associating them with CONTAINER and LOCATION when available."
   (mapcar (lambda (tree)
             (cons (abbreviate-file-name tree)
-                  (if container (cons container tree) tree)))
+                  (if container (list container tree location) tree)))
           worktrees))
 
-(defun picker/worktree/read (worktrees &optional container)
-  "Select a registered directory from WORKTREES, optionally scoped to CONTAINER."
+(defun picker/worktree/read (worktrees &optional container location)
+  "Select a registered directory from WORKTREES at CONTAINER's LOCATION."
   (let ((selection
          (picker/read-target
           (if container 'my/worktree 'worktree/current) "Worktree: "
-          (worktree/candidates container worktrees)
+          (worktree/candidates container worktrees location)
           (when container
             (lambda ()
-              (worktree/candidates container (worktree/project/registered-paths container)))))))
-    (if container (cdr selection) selection)))
+              (worktree/candidates
+               container (worktree/project/registered-paths (or (nth 2 location) container))
+               location))))))
+    (if container (cadr selection) selection)))
+
+(defun project/location-for-context (container)
+  "Return CONTAINER's selected or saved location, or nil for conventional Local."
+  (or (project/current-location container)
+      (unless (or (project/local-project-p container) (project/setup/status container))
+        (let ((locations (project/locations container)))
+          (if (cdr locations)
+              (picker/read-target 'my/project-location "Machine: "
+                                  (mapcar (lambda (row) (cons (car row) row)) locations))
+            (car locations))))))
 
 (defun project/read-location (container)
-  "Return CONTAINER's selected attached checkout, or nil for its managed repository."
-  (let ((locations (project/attachments container)))
-    (when (project/local-project-p container)
-      (push (list (if (assoc "Local" locations) "Local (managed)" "Local")) locations))
-    (unless locations
-      (user-error "No project locations for %s" container))
-    (if (cdr locations)
-        (cdr (picker/read-target
-              'my/project-location "Machine: "
-              (mapcar (lambda (location) (cons (car location) location)) locations)))
-      (cdar locations))))
+  "Read a saved or new location of CONTAINER, contacting only the selected machine."
+  (let* ((locations (project/locations container))
+         (local (if (and (assoc "Local" locations) (project/local-project-p container))
+                    (list "Local (managed)" "managed" container)
+                  (list "Local" "managed" container)))
+         (choices (if (assoc (car local) locations) locations (cons local locations)))
+         (machine (completing-read "Machine: "
+                                   (delete-dups (append (mapcar #'car choices)
+                                                        (project/ssh-destinations)))
+                                   nil nil nil nil
+                                   (or (car (project/current-location container))
+                                       (caar choices)))))
+    (or (assoc machine choices)
+        (let* ((prefix (project/machine-prefix machine))
+               (paths (project/resolve-paths container))
+               (default (format "%s~/projects/%s/%s/" (or prefix "") (car paths) (cadr paths)))
+               (path (read-directory-name (format "Project directory on %s: " machine) default)))
+          (unless (equal prefix (file-remote-p path))
+            (user-error "Select a project directory on %s" machine))
+          (list machine nil (file-name-as-directory (expand-file-name path)))))))
 
 (defun worktree/require-current ()
   "Return or select a usable checkout for the active project."
   (let* ((container (project/context/resolve))
          (current (worktree/current))
-         (attached (or (project/attached-checkout)
-                       (unless (or current
-                                   (project/local-project-p container)
-                                   (project/setup/status container))
-                         (project/read-location container)))))
-    (if attached
-        (let ((checkout (project/attachment/require-checkout attached)))
-          (project/context/set container nil checkout)
-          checkout)
-      (let ((worktrees (worktree/project/registered-paths container))
-            (repository (expand-file-name ".bare" container)))
+         (location (project/location-for-context container))
+         (directory (or (nth 2 location) container)))
+    (if (equal (nth 1 location) "checkout")
+        (let* ((checkout (project/attachment/require-checkout directory))
+               (target
+                (when (and current (member current (worktree/git/registered-paths checkout)))
+                  (ignore-error user-error
+                    (worktree/check
+                     current (concat (file-remote-p checkout)
+                                     (string-remove-suffix
+                                      "\n" (project/git/run checkout "rev-parse" "--path-format=absolute"
+                                                             "--git-common-dir"))))))))
+          (project/context/set container target location)
+          (or target checkout))
+      (let ((worktrees (worktree/project/registered-paths directory))
+            (repository (expand-file-name ".bare" directory)))
         (unless (and (member current worktrees)
                      (ignore-error user-error (worktree/check current repository)))
           (let ((usable (seq-filter (lambda (tree)
                                       (ignore-error user-error (worktree/check tree repository)))
                                     worktrees)))
             (unless usable
-              (user-error "A usable worktree is required for %s" container))
-            (setq current (worktree/check (picker/worktree/read usable container) repository))))
-        (project/context/set container current)
+              (user-error "A usable worktree is required for %s" directory))
+            (setq current
+                  (worktree/check (picker/worktree/read usable container location) repository))))
+        (project/context/set container current location)
         current))))
 
 (defun project/command-directory ()
@@ -1392,12 +1478,13 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
       (worktree/require-current)
     default-directory))
 
-(defun worktree/show (container target &optional preserve)
-  "Show TARGET in the current pane and commit CONTAINER context.
+(defun worktree/show (container target &optional preserve location)
+  "Show TARGET in the current pane and commit CONTAINER and LOCATION.
 With PRESERVE, visit the source file's counterpart and numeric position."
-  (worktree/check target (expand-file-name ".bare" container))
-  (let* ((file (and preserve buffer-file-name))
-         (root (and file (worktree/find-enclosing container file)))
+  (let* ((directory (or (nth 2 location) container))
+         (target (worktree/check target (expand-file-name ".bare" directory)))
+         (file (and preserve buffer-file-name))
+         (root (and file (worktree/find-enclosing directory file)))
          (relative (and root (file-relative-name
                               (if (string-prefix-p root (expand-file-name file)) file
                                 (file-truename file))
@@ -1417,36 +1504,118 @@ With PRESERVE, visit the source file's counterpart and numeric position."
       (switch-to-buffer (dired-noselect target))
       (when relative
         (message "No counterpart for %s in %s" relative target))))
-    (project/context/set container target)))
+    (project/context/set container target location)))
+
+(defun project/probe-location (path)
+  "Classify PATH as managed, checkout, or missing (including interrupted setup)."
+  (let* ((remote-file-name-inhibit-cache t)
+         (default-directory (concat (file-remote-p path) "/"))
+         ;; TRAMP file predicates can return nil for both denied and missing paths.
+         (status (process-file
+                  "sh" nil nil nil "-c"
+                  "node=$1
+while ! [ -e \"$node\" ] && ! [ -L \"$node\" ]; do
+    node=${node%/*}
+    node=${node:-/}
+done
+[ -d \"$node\" ] || exit 10
+[ -x \"$node\" ] || exit 11
+[ \"$node\" = \"$1\" ] || exit 12
+[ -r \"$node\" ] || exit 11"
+                  "sh" (file-local-name (directory-file-name path)))))
+    (pcase status
+      (12 'missing)
+      (10 (user-error "Project path is occupied by a non-directory: %s" path))
+      (11 (user-error "Permission denied accessing project directory: %s" path))
+      (0
+       (let ((bare (project/path/entry-exists-p (expand-file-name ".bare" path)))
+             (checkout (project/path/entry-exists-p (expand-file-name ".git" path))))
+         (cond
+          ((and bare (not checkout) (not (file-symlink-p (directory-file-name path)))) 'managed)
+          ((and checkout (not bare)) 'checkout)
+          ((and (not bare) (not checkout)
+                (not (file-symlink-p (directory-file-name path)))
+                (let ((setup (expand-file-name ".project-setup" path)))
+                  (and (file-directory-p setup) (not (file-symlink-p setup))
+                       (equal (directory-files path nil directory-files-no-dot-files-regexp)
+                              '(".project-setup")))))
+           'missing)
+          (t (user-error "Project path is occupied without a usable repository: %s" path)))))
+      (_ (user-error "Could not inspect %s on the selected machine (status %s)" path status)))))
+
+(defun project/local-origin (container)
+  "Return the raw local Git origin for CONTAINER, if configured."
+  (let ((local (assoc "Local" (project/locations container))))
+    (cl-loop for (kind path) in (list (cond
+                                       ((project/local-project-p container) (list "managed" container))
+                                       ((and (file-exists-p (expand-file-name ".git" container))
+                                             (ignore-error user-error
+                                               (project/attachment/require-checkout container)))
+                                        (list "checkout" container)))
+                                     (cdr local))
+             for origin =
+             (when (and path (not (file-remote-p path)) (file-accessible-directory-p path))
+               (let ((default-directory path))
+                 (with-temp-buffer
+                   (when (eq 0 (apply #'process-file "git" nil t nil
+                                      (append (when (equal kind "managed") '("--git-dir=.bare"))
+                                              '("config" "--local" "--get" "remote.origin.url"))))
+                     (string-remove-suffix "\n" (buffer-string))))))
+             when origin return origin)))
+
+(defun project/save-and-open-location (container location new-tab &optional save-only prepared)
+  "Validate and save LOCATION, then show it in this pane or a NEW-TAB.
+With SAVE-ONLY, leave the current pane untouched. PREPARED opens the overview
+of a freshly prepared repository without choosing a worktree."
+  (pcase-let* ((`(,machine ,kind ,path) location)
+               (managed (equal kind "managed"))
+               (conventional (and managed (equal path container)
+                                  (member machine '("Local" "Local (managed)"))))
+               (directory (if managed
+                              (project/location/require-managed path)
+                            (project/attachment/require-checkout path)))
+               (selected (unless conventional (list machine kind directory))))
+    (when (or prepared selected)
+      (project/notes/scaffold container))
+    (when selected
+      (project/location/save container selected))
+    (unless save-only
+      (let* ((repository (and managed (expand-file-name ".bare" directory)))
+             (worktrees (when (and managed (not prepared))
+                          (seq-filter (lambda (tree)
+                                        (ignore-error user-error (worktree/check tree repository)))
+                                      (worktree/project/registered-paths directory))))
+             (target (when worktrees
+                       (worktree/check (picker/worktree/read worktrees container selected) repository)))
+             (buffer (cond
+                      (target (dired-noselect target))
+                      (managed
+                       (let* ((notes (project/notes/require-directory container))
+                              (overview (expand-file-name "project.org" notes)))
+                         (if (and (file-regular-p overview) (project/path/under-truename-p overview notes))
+                             (find-file-noselect overview)
+                           (dired-noselect directory))))
+                      (t (dired-noselect directory)))))
+        (when new-tab
+          (let ((tab-bar-new-tab-choice "*scratch*"))
+            (tab-bar-new-tab)))
+        (switch-to-buffer buffer)
+        (project/context/set container target selected)))))
 
 (defun project/open (&optional root new-tab)
-  "Select a logical project ROOT and open it in this pane or a NEW-TAB."
+  "Open logical project ROOT on the selected machine, preparing it if needed."
   (interactive)
   (let* ((root (or root (picker/read-source 'my/project-open "Open project: " #'project/open-candidates)))
          (container (or (nth 2 (project/resolve-paths root))
                         (user-error "Invalid logical project: %s" root)))
-         (attached (project/read-location container))
-         target
-         (buffer
-          (if attached
-              (dired-noselect (setq attached (project/attachment/require-checkout attached)))
-            (let* ((repository (expand-file-name ".bare" container))
-                   (worktrees (seq-filter (lambda (tree)
-                                            (ignore-error user-error (worktree/check tree repository)))
-                                          (worktree/project/registered-paths container))))
-              (if worktrees
-                  (dired-noselect
-                   (setq target (worktree/check (picker/worktree/read worktrees container) repository)))
-                (let* ((notes (project/notes/require-directory container))
-                       (overview (expand-file-name "project.org" notes)))
-                  (if (and (file-regular-p overview) (project/path/under-truename-p overview notes))
-                      (find-file-noselect overview)
-                    (dired-noselect container))))))))
-    (when new-tab
-      (let ((tab-bar-new-tab-choice "*scratch*"))
-        (tab-bar-new-tab)))
-    (switch-to-buffer buffer)
-    (project/context/set container target attached)))
+         (location (project/read-location container))
+         (machine (car location))
+         (path (nth 2 location)))
+    (let ((kind (project/probe-location path)))
+      (if (eq kind 'missing)
+          (project/setup/open-location container machine path new-tab)
+        (project/save-and-open-location container (list machine (symbol-name kind) path) new-tab)
+        (tab/set-current-property 'project/open-request (gensym))))))
 
 (defun project/open-in-tabs (targets)
   "Open each selected project in a separate tab."
@@ -1480,7 +1649,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
           (switch-to-buffer (find-file-noselect (cdr entry)))
           (project/context/set container
                                (and same-project (worktree/current))
-                               (and same-project (project/attached-checkout))))))))
+                               (and same-project (project/current-location))))))))
 
 (defun project/notes/scaffold (container &optional check-only)
   "Validate CONTAINER's notes paths, creating missing ones unless CHECK-ONLY."
@@ -1507,68 +1676,51 @@ With PRESERVE, visit the source file's counterpart and numeric position."
   (let* ((paths (or (project/resolve-paths container)
                     (user-error "Invalid logical project: %s" container)))
          (machine (completing-read "Machine: " (cons "Local" (project/ssh-destinations)) nil nil))
-         (local (equal machine "Local"))
-         (prefix (unless local
-                   (unless (string-match-p
-                            "\\`\\(?:[[:alnum:]_.-]+@\\)?[[:alnum:]_][[:alnum:]_.-]*\\'" machine)
-                     (user-error "Enter Local, an SSH alias, hostname, or user@host"))
-                   (concat "/sshx:" machine ":")))
+         (prefix (project/machine-prefix machine))
          (directory (read-directory-name "Git checkout: "
-                                         (if local (expand-file-name "~/" "/") (concat prefix "~/"))
+                                         (if prefix (concat prefix "~/") (expand-file-name "~/" "/"))
                                          nil t))
          (anchor (nth 2 paths)))
     (unless (equal prefix (file-remote-p directory))
       (user-error "Select a checkout on %s" machine))
     (let* ((checkout (project/attachment/require-checkout directory))
-           (buffer (dired-noselect checkout)))
+           (buffer (dired-noselect checkout))
+           (location (list machine "checkout" checkout)))
       (project/notes/scaffold anchor)
-      (let ((database (project/attachment/database))
-            (key (list (car paths) (cadr paths) machine)))
-        (unwind-protect
-            (unless (or (= 1 (sqlite-execute database
-                                             "INSERT INTO attachments (scope, name, machine, checkout)
-                                              VALUES (?, ?, ?, ?) ON CONFLICT (scope, name, machine) DO NOTHING"
-                                             (append key (list checkout))))
-                        (equal (caar (sqlite-select database
-                                                    "SELECT checkout FROM attachments
-                                                     WHERE scope = ? AND name = ? AND machine = ?"
-                                                    key))
-                               checkout))
-              (user-error "Detach the checkout on %s before attaching another path" machine))
-          (sqlite-close database)))
+      (project/location/save anchor location)
       (switch-to-buffer buffer)
-      (project/context/set anchor nil checkout))))
+      (project/context/set anchor nil location))))
 
 (defun project/detach (&optional targets)
-  "Remove a saved location of one selected project, preserving its checkout and notes."
+  "Remove a saved location of one selected project, preserving its files and notes."
   (interactive)
   (when (cdr (collect/resolve-targets targets))
     (user-error "Select one project to detach a location"))
   (let* ((container (or (car (collect/resolve-targets targets)) (project/context/resolve)))
          (paths (project/resolve-paths container))
-         (locations (project/attachments container))
+         (locations (project/locations container))
          (location (if (cdr locations)
                        (picker/read-target 'my/project-location "Detach machine: "
                                            (mapcar (lambda (entry) (cons (car entry) entry)) locations))
                      (car locations))))
     (unless location
-      (user-error "No saved attachments for %s" container))
-    (when (yes-or-no-p (format "Detach %s from %s/%s? " (cdr location) (car paths) (cadr paths)))
-      (let ((database (project/attachment/database)))
+      (user-error "No saved locations for %s" container))
+    (when (yes-or-no-p (format "Detach %s from %s/%s? " (nth 2 location) (car paths) (cadr paths)))
+      (let ((database (project/location/database)))
         (unwind-protect
             (unless (= 1 (sqlite-execute database
-                                         "DELETE FROM attachments
-                                          WHERE scope = ? AND name = ? AND machine = ? AND checkout = ?"
-                                         (list (car paths) (cadr paths) (car location) (cdr location))))
-              (user-error "Attachment changed while selecting %s" (car location)))
+                                         "DELETE FROM locations
+                                          WHERE scope = ? AND name = ? AND machine = ?
+                                            AND kind = ? AND path = ?"
+                                         (append (seq-take paths 2) location)))
+              (user-error "Location changed while selecting %s" (car location)))
           (sqlite-close database)))
       (dolist (frame (frame-list))
         (let ((tabs (tab-bar-tabs frame)))
           (dolist (tab tabs)
-            (when-let* ((checkout (alist-get 'my/project-attachment (cdr tab)))
-                        ((equal (alist-get 'my/project-container (cdr tab)) (nth 2 paths)))
-                        ((equal (file-remote-p checkout) (file-remote-p (cdr location)))))
-              (dolist (property '(my/project-container worktree/current my/project-attachment))
+            (when (and (equal (alist-get 'my/project-container (cdr tab)) (nth 2 paths))
+                       (equal (alist-get 'project/location (cdr tab)) location))
+              (dolist (property '(my/project-container worktree/current project/location))
                 (setcdr tab (assq-delete-all property (cdr tab))))))
           (tab-bar-tabs-set tabs frame))))))
 
@@ -1690,7 +1842,7 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                                       (concat (or (cdr (assoc start refs)) start) "^{commit}")))))))
 
 (defvar project/setup/pending nil
-  "Timers watching project setup by canonical container.")
+  "Timers watching project setup by project shell cache key.")
 
 (defun project/setup/status (container)
   "Read CONTAINER's setup state, or nil when no setup was started."
@@ -1870,6 +2022,140 @@ With PRESERVE, visit the source file's counterpart and numeric position."
                  (setq busy nil))))))
     (setf (alist-get container project/setup/pending nil nil #'equal) timer)))
 
+(defun project/setup/watch-location (container location new-tab entry terminal origin tab key)
+  "Save LOCATION when setup completes and open it in the invoking tab."
+  (when-let ((timer (cdr (assoc key project/setup/pending))))
+    (cancel-timer timer))
+  (let ((path (nth 2 location))
+        (name (plist-get entry :name))
+        (frame (window-frame origin))
+        (deadline (+ (float-time) 15))
+        (pane (selected-window))
+        (view (and (window-live-p origin) (window-buffer origin)))
+        (request (tab/current-property 'project/open-request))
+        timer busy)
+    (setq timer
+          (run-at-time
+           0.2 0.5
+           (lambda ()
+             (unless busy
+               (setq busy t)
+               (unwind-protect
+                   (unless
+                       (condition-case err
+                           (let* ((remote-file-name-inhibit-cache t)
+                                  (status (project/setup/status path))
+                                  (window (or (minibuffer-selected-window) (selected-window)))
+                                  (visible (and (window-live-p origin)
+                                                (eq (window-frame origin) (selected-frame))
+                                                (eq tab (tab/current-property 'tab/identity))
+                                                (eq request (tab/current-property 'project/open-request))
+                                                (eq (window-buffer origin) view)
+                                                (or (eq window origin)
+                                                    (and (eq window pane)
+                                                         (eq (window-buffer pane) terminal))))))
+                             (pcase status
+                               ("prepared"
+                                (if (and (or visible (and new-tab (frame-live-p frame)))
+                                         (active-minibuffer-window))
+                                    t
+                                  (cond
+                                   (visible
+                                    (select-window origin)
+                                    (project/save-and-open-location container location new-tab nil t))
+                                   ((and new-tab (frame-live-p frame))
+                                    (with-selected-frame frame
+                                      (let ((prior (vector frame (tab/identity (assq 'current-tab (tab-bar-tabs))))))
+                                        (unwind-protect
+                                            (project/save-and-open-location container location t nil t)
+                                          (tab-bar-select-tab (tab/require-index prior))))))
+                                   (t (project/save-and-open-location container location nil t t)))
+                                  (term/zmx/project-setup-report
+                                   name path (format "Saved project location at %s" path))
+                                  nil))
+                               ((or "pending" "preparing")
+                                (when (and (equal status "pending") (>= (float-time) deadline))
+                                  (user-error "Git repository setup did not start"))
+                                (or (and (buffer-live-p terminal)
+                                         (process-live-p (get-buffer-process terminal)))
+                                    (term/zmx/running-project-shell entry)
+                                    (user-error "Setup shell ended")))
+                               ("prepare-failed" (user-error "Git repository setup failed"))
+                               (_ (user-error "Unexpected repository setup status: %s" status))))
+                         ((error quit)
+                          (term/zmx/project-setup-report
+                           name path (format "%s. Use SPC p o to resume project setup"
+                                             (error-message-string err)))
+                          nil))
+                     (cancel-timer timer)
+                     (setq project/setup/pending (assoc-delete-all key project/setup/pending)))
+                 (setq busy nil))))))
+    (setf (alist-get key project/setup/pending nil nil #'equal) timer)))
+
+(defun project/setup/open-location (container machine path new-tab)
+  "Prepare CONTAINER at PATH on MACHINE in its persistent project shell."
+  (require 'term-sessions-frontends)
+  (let* ((location (list machine "managed" path))
+         (key (if (equal path container) container (cons container path)))
+         (entry (term/zmx/project-shell-entry container (and (consp key) location)))
+         (setup (expand-file-name ".project-setup" path))
+         (claim (expand-file-name "prepare.claim" setup))
+         (origin (selected-window))
+         (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
+         (remote-file-name-inhibit-cache t)
+         (status (project/setup/status path))
+         (running (and status (term/zmx/running-project-shell entry)))
+         (preparing (and running
+                         (or (equal status "preparing")
+                             (and (equal status "pending")
+                                  (or (file-directory-p claim)
+                                      (assoc key project/setup/pending))))))
+         bash url arguments)
+    (unless preparing
+      (unless (yes-or-no-p (format "Prepare the bare Git repository at %s? " path))
+        (user-error "Project setup canceled"))
+      (setq url (read-string "Git URL (leave blank for an empty repository): "
+                             (project/local-origin container)))
+      (unless (eq 'missing (project/probe-location path))
+        (user-error "Repository appeared at %s. Use SPC p o to open it" path))
+      (unless (file-directory-p path)
+        (make-directory (file-name-directory (directory-file-name path)) t)
+        (make-directory path))
+      (unless (project/path/entry-exists-p setup)
+        (with-file-modes #o700 (make-directory setup)))
+      (unless (and (file-directory-p setup) (not (file-symlink-p setup)))
+        (user-error "Expected an ordinary setup directory at %s" setup))
+      (unless status
+        (setq running (term/zmx/running-project-shell entry)))
+      (when (and (not running) (file-directory-p claim) (not (file-symlink-p claim)))
+        (delete-directory claim))
+      (let ((default-directory path))
+        (setq bash (or (executable-find "bash" t)
+                       (user-error "Bash is required for project setup at %s" path))))
+      (unless running
+        (setq arguments (term/zmx/project-setup-command (file-local-name bash) path url t))))
+    (let ((display-buffer-overriding-action window/right-split-action))
+      (term-sessions-open-with-frontend
+       (plist-put (or running (copy-sequence entry)) :cwd (file-local-name path))
+       (when (and arguments (not running))
+         (project/setup/write-status path "pending")
+         (combine-and-quote-strings arguments))
+       'ghostel t))
+    (let ((terminal (current-buffer)))
+      (unless (and (derived-mode-p 'ghostel-mode)
+                   (process-live-p (get-buffer-process terminal)))
+        (user-error "Could not open the project's Ghostel shell"))
+      (setf (alist-get key term/zmx/directory-targets nil nil #'equal)
+            (plist-put entry :buffer terminal))
+      (when (and bash running)
+        (unless (yes-or-no-p "Is the project shell at an empty prompt for Git setup? ")
+          (user-error "Project setup paused"))
+        (setq arguments (term/zmx/project-setup-command (file-local-name bash) path url nil))
+        (project/setup/write-status path "pending")
+        (project/setup/send terminal arguments (file-local-name path)))
+      (tab/set-current-property 'project/open-request (gensym))
+      (project/setup/watch-location container location new-tab entry terminal origin tab key))))
+
 (defun project/create ()
   "Create, attach, or resume setup for a scoped project."
   (interactive)
@@ -1977,8 +2263,8 @@ With PRESERVE, visit the source file's counterpart and numeric position."
 (declare-function term-sessions--zmx-list-sessions "term-sessions-zmx")
 
 (defun project/path/within-p (path directory)
-  "Return non-nil if local PATH is DIRECTORY or below it."
-  (and path directory (not (file-remote-p path))
+  "Return non-nil if PATH is DIRECTORY or below it on the same machine."
+  (and path directory (equal (file-remote-p path) (file-remote-p directory))
        (let ((path (file-name-as-directory (expand-file-name path)))
              (directory (file-name-as-directory (expand-file-name directory))))
          (or (string-prefix-p directory path)
@@ -2019,15 +2305,18 @@ With PRESERVE, visit the source file's counterpart and numeric position."
         (dolist (path paths)
           (when (cl-some (lambda (root) (project/path/within-p path root)) directories)
             (user-error "Close process %s in %s first" (process-name process) path))))))
-  (when (and (require 'term-sessions-zmx nil t)
-             (executable-find term-sessions-zmx-program))
-    (let ((default-directory temporary-file-directory)
-          (term-sessions-zmx-enrich-process-info t))
-      (dolist (session (term-sessions--zmx-list-sessions))
-        (dolist (path (list (plist-get session :cwd) (plist-get session :start_dir)))
-          (when (cl-some (lambda (root) (project/path/within-p path root)) directories)
-            (user-error "Close zmx session %s in %s first"
-                        (plist-get session :name) path)))))))
+  (when (require 'term-sessions-zmx nil t)
+    (dolist (remote (delete-dups (mapcar #'file-remote-p (delq nil (copy-sequence directories)))))
+      (let ((default-directory (if remote (concat remote "/") temporary-file-directory))
+            (term-sessions-zmx-enrich-process-info t))
+        (when (executable-find term-sessions-zmx-program t)
+          (dolist (session (term-sessions--zmx-list-sessions))
+            (dolist (path (list (plist-get session :cwd) (plist-get session :start_dir)))
+              (when path
+                (let ((absolute (concat remote path)))
+                  (when (cl-some (lambda (root) (project/path/within-p absolute root)) directories)
+                    (user-error "Close zmx session %s in %s first"
+                                (plist-get session :name) absolute)))))))))))
 
 (defun project/operation/buffer-paths-in (directory)
   "Return visiting and directory buffer paths within DIRECTORY."
@@ -2076,7 +2365,7 @@ If DESTINATION and a tab's prior context are absent, clear its context."
     (let ((tabs (tab-bar-tabs frame)))
       (dolist (tab tabs)
         (when (and (equal (alist-get 'my/project-container (cdr tab)) source)
-                   (not (alist-get 'my/project-attachment (cdr tab))))
+                   (not (alist-get 'project/location (cdr tab))))
           (let ((tree (alist-get 'worktree/current (cdr tab)))
                 (prior (assq (alist-get 'tab/identity (cdr tab)) prior-contexts)))
             (setf (alist-get 'my/project-container (cdr tab)) (or destination (nth 1 prior))
@@ -2240,14 +2529,16 @@ If DESTINATION and a tab's prior context are absent, clear its context."
           (push path flagged))))
     (when flagged
       ;; Inspect suppressed paths without changing the checkout's real index.
-      (let ((index (string-remove-suffix
-                    "\n" (project/git/run tree "rev-parse" "--path-format=absolute" "--git-path" "index")))
-            (copy (make-temp-file "project-check-index-"))
+      (let* ((default-directory tree)
+             (index (concat (file-remote-p tree)
+                            (string-remove-suffix
+                             "\n" (project/git/run tree "rev-parse" "--path-format=absolute" "--git-path" "index"))))
+             (copy (make-nearby-temp-file "project-check-index-"))
             (process-environment (copy-sequence process-environment)))
         (unwind-protect
             (progn
               (copy-file index copy t)
-              (setenv "GIT_INDEX_FILE" copy)
+              (setenv "GIT_INDEX_FILE" (file-local-name copy))
               (dolist (flag '("--no-assume-unchanged" "--no-skip-worktree"))
                 (apply #'project/git/run tree "update-index" flag "--" flagged))
               (unless (string-empty-p (apply #'project/git/run tree status))
@@ -2267,15 +2558,14 @@ If DESTINATION and a tab's prior context are absent, clear its context."
        (not (project/overview/orphan-p notes))))
 
 (defun project/path/check-no-attached-checkouts (path)
-  "Refuse to change PATH if it overlaps a saved local checkout."
+  "Refuse to change PATH if it overlaps a saved checkout."
   (when (file-exists-p project/attachment-file)
-    (let ((database (project/attachment/database)))
+    (let ((database (project/location/database)))
       (unwind-protect
-          (dolist (row (sqlite-select database "SELECT DISTINCT checkout FROM attachments"))
+          (dolist (row (sqlite-select database "SELECT DISTINCT path FROM locations WHERE kind = 'checkout'"))
             (let ((checkout (car row)))
-              (when (and (not (file-remote-p checkout))
-                         (or (project/path/within-p checkout path)
-                             (project/path/within-p path checkout)))
+              (when (or (project/path/within-p checkout path)
+                        (project/path/within-p path checkout))
                 (user-error "Detach the saved checkout %s before changing %s" checkout path))))
         (sqlite-close database)))))
 
@@ -2294,8 +2584,8 @@ If DESTINATION and a tab's prior context are absent, clear its context."
     (when (and code
                (or (memq operation '(rename archive))
                    (and (eq operation 'reset) (not has-code) (not legacy)))
-               (project/attachments code))
-      (user-error "Detach the project's existing checkouts before %s" operation))
+               (project/locations code))
+      (user-error "Detach the project's saved locations before %s" operation))
     (when (and (or moving (eq operation 'delete-code)) (not has-code))
       (user-error "Project code root is missing: %s" code))
     (when (and (eq operation 'delete-notes) (not has-notes))
@@ -2460,8 +2750,8 @@ If DESTINATION and a tab's prior context are absent, clear its context."
   "Resolve active TARGETS and destinations for OPERATION."
   (unless targets
     (setq targets (project/context/resolve))
-    (when (and (project/attached-checkout) (memq operation '(rename archive delete-code reset)))
-      (user-error "Select a managed code container for %s" operation)))
+    (when (and (project/current-location) (memq operation '(rename archive delete-code reset)))
+      (user-error "Select the conventional local code container for %s" operation)))
   (mapcar
    (lambda (container)
      (pcase-let* ((`(,scope ,name ,code ,notes)
@@ -2607,8 +2897,11 @@ If DESTINATION and a tab's prior context are absent, clear its context."
         (pcase field
           ((or 'nil "Scope/name") (if scope (concat scope "/" name) basename))
           ("Name" (or name basename))
-          ("Code root" (or (and managed (equal managed code) (project/attached-checkout))
-                           (if code (and (file-directory-p code) code) path)))
+          ("Code root"
+           (let ((location (and managed (equal managed code) (project/current-location managed))))
+             (or (project/location/checkout location managed)
+                 (nth 2 location)
+                 (if code (and (file-directory-p code) code) path))))
           ("Notes root" (and notes (file-directory-p notes) notes))
           ("Index root" index)))
       unless value do (user-error "Project field %s is unavailable for %s" field root)
@@ -2635,7 +2928,7 @@ If DESTINATION and a tab's prior context are absent, clear its context."
                                                  (car roots))))
                       (and (project/overview/orphan-p path)
                            (not (project/path/entry-exists-p code))
-                           (not (project/attachments code)))))
+                           (not (project/locations code)))))
               (cl-pushnew (file-name-nondirectory path) choices :test #'equal)))))
       (setq targets
             (mapcar (lambda (name) (expand-file-name (concat "./" name) (car roots)))
@@ -2751,36 +3044,40 @@ If DESTINATION and a tab's prior context are absent, clear its context."
 (defun picker/worktree/list ()
   "Select a registered checkout of the selected project."
   (interactive)
-  (let ((container (project/context/resolve nil t)))
-    (when (project/attached-checkout)
+  (let* ((container (project/context/resolve nil t))
+         (location (project/location-for-context container))
+         (directory (or (nth 2 location) container)))
+    (when (equal (nth 1 location) "checkout")
       (user-error "Select an attached checkout through Project Open"))
     (worktree/open
      (list (picker/read-source
             'my/worktree "Worktree: "
             (lambda ()
-              (worktree/candidates container (worktree/project/registered-paths container))))))))
+              (worktree/candidates container (worktree/project/registered-paths directory)
+                                   location)))))))
 
 (defun worktree/resolve-targets (targets &optional current)
-  "Return exact (CONTAINER . TREE) pairs from TARGETS or a project picker.
+  "Return exact (CONTAINER TREE LOCATION) rows from TARGETS or a project picker.
 With CURRENT, prefer the checkout at point or the current tab checkout."
-  (when (and (not targets) (project/attached-checkout))
-    (user-error "This operation requires a managed container"))
   (or (collect/resolve-targets targets)
       (let* ((container (project/context/resolve nil t))
-             (worktrees (worktree/project/registered-paths container))
-             (location (and current
-                            (project/resolve-location (or buffer-file-name default-directory))))
-             (tree (or (and (equal (car location) container) (cadr location))
-                       (and current
-                            (equal container (tab/current-property 'my/project-container))
-                            (member (worktree/current) worktrees)
-                            (worktree/current))
-                       (picker/worktree/read worktrees container))))
-        (list (cons container tree)))))
+             (location (project/location-for-context container))
+             (directory (or (nth 2 location) container)))
+        (when (equal (nth 1 location) "checkout")
+          (user-error "This operation requires a managed container"))
+        (let* ((worktrees (worktree/project/registered-paths directory))
+               (tree (or (and current
+                              (worktree/find-enclosing directory (or buffer-file-name default-directory)))
+                         (and current
+                              (equal container (tab/current-property 'my/project-container))
+                              (member (worktree/current) worktrees)
+                              (worktree/current))
+                         (picker/worktree/read worktrees container location))))
+          (list (list container tree location))))))
 
-(defun worktree/require-registered (container tree &optional destination)
-  "Check TREE still belongs to CONTAINER and optional DESTINATION is unused."
-  (let* ((code (project/code/require-container container))
+(defun worktree/require-registered (directory tree &optional destination)
+  "Check TREE still belongs to managed DIRECTORY and DESTINATION is unused."
+  (let* ((code (project/location/require-managed directory))
          (repository (expand-file-name ".bare" code))
          (worktrees (worktree/git/registered-paths code "--git-dir=.bare")))
     (unless (and (member tree worktrees) (project/path/under-truename-p tree code)
@@ -2788,7 +3085,7 @@ With CURRENT, prefer the checkout at point or the current tab checkout."
                  (not (project/path/under-truename-p tree repository)))
       (user-error "Worktree is no longer registered in %s: %s" code tree))
     (when destination
-      (unless (and (not (file-remote-p destination))
+      (unless (and (equal (file-remote-p destination) (file-remote-p code))
                    (project/path/under-truename-p destination code)
                    (not (file-equal-p destination code))
                    (not (project/path/entry-exists-p destination))
@@ -2804,19 +3101,21 @@ With CURRENT, prefer the checkout at point or the current tab checkout."
   "Visit selected worktrees and preserve the current code position."
   (interactive)
   (let ((rows (worktree/resolve-targets targets)))
-    (dolist (row rows)
-      (worktree/require-registered (car row) (cdr row)))
-    (dolist (row rows)
-      (worktree/show (car row) (cdr row) t))))
+    (pcase-dolist (`(,container ,tree ,location) rows)
+      (worktree/require-registered (or (nth 2 location) container) tree))
+    (pcase-dolist (`(,container ,tree ,location) rows)
+      (worktree/show container tree t location))))
 
-(defun worktree/fetch-branches (container checkout directory git-options remotes continuation)
+(defun worktree/fetch-branches (container location directory git-options remotes continuation)
   "Fetch REMOTES in the project shell, then call CONTINUATION on success.
 When CONTINUATION returns a worktree path, change the shell to that path."
   (require 'term-sessions-frontends)
   (let* ((origin (selected-window))
          (origin-buffer (window-buffer origin))
          (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
-         (entry (term/zmx/project-shell-entry container checkout))
+         (open-request (tab/current-property 'project/open-request))
+         (entry (term/zmx/project-shell-entry container location
+                                               (and (equal (cadr location) "checkout") directory)))
          (terminal
           (let ((display-buffer-overriding-action window/right-split-action))
             (term-sessions-open-with-frontend (plist-put entry :cwd (file-local-name directory))
@@ -2828,7 +3127,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
             (let ((target (with-selected-window origin (funcall continuation))))
               (select-window origin)
               (when target
-                (project/setup/send terminal (list "cd" "--" target))
+                (project/setup/send terminal (list "cd" "--" (file-local-name target)))
                 (with-current-buffer terminal
                   (setq default-directory target)))))))
     (unless (and (process-live-p process)
@@ -2890,7 +3189,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                                       (window-live-p origin)
                                       (eq origin-buffer (window-buffer origin))
                                       (eq (window-frame origin) (selected-frame))
-                                      (eq tab (tab/current-property 'tab/identity)))
+                                      (eq tab (tab/current-property 'tab/identity))
+                                      (eq open-request (tab/current-property 'project/open-request)))
                                  (cancel-timer timer)
                                  (delete-directory scratch t)
                                  (funcall finish))
@@ -2913,21 +3213,19 @@ When CONTINUATION returns a worktree path, change the shell to that path."
   "Create a worktree on a new branch or check out an existing initial branch."
   (interactive)
   (let* ((container (project/context/resolve nil t))
-         (attached (or (and (equal container (tab/current-property 'my/project-container))
-                            (project/attached-checkout))
-                       (unless (or (project/local-project-p container)
-                                   (project/setup/status container))
-                         (project/read-location container))))
-         (checkout (and attached (project/attachment/require-checkout attached)))
-         (directory (or checkout (project/code/require-container container)))
+         (location (project/location-for-context container))
+         (path (or (nth 2 location) container))
+         (checkout (when-let* ((path (project/location/checkout location container)))
+                     (project/attachment/require-checkout path)))
+         (directory (or checkout (project/location/require-managed path)))
          (git-options (unless checkout '("--git-dir=.bare")))
          (initial (unless checkout
-                    (let ((repository (expand-file-name ".bare" container)))
+                    (let ((repository (expand-file-name ".bare" directory)))
                       (not (seq-some (lambda (tree)
                                        (ignore-error user-error (worktree/check tree repository)))
-                                     (worktree/project/registered-paths container))))))
+                                     (worktree/project/registered-paths directory))))))
          (new-branch (unless initial (read-string "New branch: ")))
-         (parent (if checkout (file-name-directory (directory-file-name checkout)) container)))
+         (parent (if checkout (file-name-directory (directory-file-name checkout)) directory)))
     (let* ((remotes (split-string (apply #'project/git/run directory (append git-options '("remote"))) "\n" t))
           (create
            (lambda ()
@@ -2977,7 +3275,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                 ((string-empty-p (string-trim
                                   (apply #'project/git/run directory
                                          (append git-options '("for-each-ref" "--count=1")))))
-                 (when (or checkout (worktree/project/registered-paths container))
+                 (when (or checkout (worktree/project/registered-paths directory))
                    (user-error "Make an initial commit in an existing worktree first"))
                  (unless (y-or-n-p "Create an initial orphan worktree? ")
                    (user-error "Worktree creation canceled"))
@@ -2990,15 +3288,16 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                (if checkout
                    (progn
                      (switch-to-buffer (dired-noselect target))
-                     (project/context/set container nil target))
-                 (worktree/show container target t))
+                     (project/context/set container target location))
+                 (worktree/show container target t location))
                (and initial target)))))
       (if (or remotes
               (and initial
                    (require 'term-sessions-zmx nil t)
-                   (executable-find term-sessions-zmx-program)
-                   (term/zmx/running-project-shell (term/zmx/project-shell-entry container))))
-          (worktree/fetch-branches container checkout directory git-options remotes create)
+                   (let ((default-directory directory))
+                     (executable-find term-sessions-zmx-program t))
+                   (term/zmx/running-project-shell (term/zmx/project-shell-entry container location))))
+          (worktree/fetch-branches container location directory git-options remotes create)
         (funcall create)))))
 
 (defun worktree/confirm-and-apply (targets move)
@@ -3006,25 +3305,26 @@ When CONTINUATION returns a worktree path, change the shell to that path."
   (let* ((rows (delete-dups (worktree/resolve-targets targets)))
          (operation (if move "Move" "Remove"))
          plans)
-    (pcase-dolist (`(,container . ,tree) rows)
-      (worktree/require-registered container tree)
-      (project/path/check-no-attached-checkouts tree)
-      (let ((destination
-             (when move
-               (file-name-as-directory
-                (expand-file-name (read-directory-name (format "Move %s to: " tree) container)
-                                  container)))))
-        (worktree/require-registered container tree destination)
-        (when (and destination
-                   (cl-some (lambda (plan)
-                              (or (project/path/under-truename-p destination (nth 2 plan))
-                                  (project/path/under-truename-p (nth 2 plan) destination)))
-                            plans))
-          (user-error "Worktree destinations overlap: %s" destination))
-        (project/operation/check-no-active-processes tree)
-        (project/operation/check-clean-buffers tree)
-        (worktree/check-clean-checkout tree)
-        (push (list container tree destination) plans)))
+    (pcase-dolist (`(,container ,tree ,location) rows)
+      (let ((directory (or (nth 2 location) container)))
+        (worktree/require-registered directory tree)
+        (project/path/check-no-attached-checkouts tree)
+        (let ((destination
+               (when move
+                 (file-name-as-directory
+                  (expand-file-name (read-directory-name (format "Move %s to: " tree) directory)
+                                    directory)))))
+          (worktree/require-registered directory tree destination)
+          (when (and destination
+                     (cl-some (lambda (plan)
+                                (or (project/path/within-p destination (nth 2 plan))
+                                    (project/path/within-p (nth 2 plan) destination)))
+                              plans))
+            (user-error "Worktree destinations overlap: %s" destination))
+          (project/operation/check-no-active-processes tree)
+          (project/operation/check-clean-buffers tree)
+          (worktree/check-clean-checkout tree)
+          (push (list container tree destination directory) plans))))
     (setq plans (nreverse plans))
     (when (org/selection/confirm
            (format "%s %d worktree(s)? " operation (length plans))
@@ -3033,20 +3333,20 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                    plans))
       (let (completed)
         (while plans
-          (pcase-let* ((`(,container ,tree ,destination) (pop plans))
+          (pcase-let* ((`(,container ,tree ,destination ,directory) (pop plans))
                        (parent (file-name-directory (directory-file-name tree)))
                        (git-argument (if move "move" "remove"))
                        (applied nil))
             (condition-case err
                 (progn
-                  (worktree/require-registered container tree destination)
+                  (worktree/require-registered directory tree destination)
                   (project/path/check-no-attached-checkouts tree)
                   (project/operation/check-no-active-processes tree)
                   (project/operation/check-clean-buffers tree)
                   (worktree/check-clean-checkout tree)
                   (let ((buffers (project/operation/buffer-paths-in tree))
                         (remembered (seq-filter (lambda (root)
-                                                 (and (not (file-remote-p root))
+                                                 (and (equal (file-remote-p root) (file-remote-p tree))
                                                       (file-equal-p root tree)))
                                                (project/index/remembered-roots)))
                         (new-tree (and destination (file-name-as-directory (file-truename destination)))))
@@ -3054,9 +3354,9 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                       (pcase-dolist (`(,buffer ,file ,_directory) buffers)
                         (when file (project/operation/check-visited-version buffer)))
                       (make-directory (file-name-directory (directory-file-name new-tree)) t))
-                    (apply #'project/git/run container "--git-dir=.bare" "worktree" git-argument
-                           "--" (directory-file-name tree)
-                           (when new-tree (list (directory-file-name new-tree))))
+                    (apply #'project/git/run directory "--git-dir=.bare" "worktree" git-argument
+                           "--" (file-local-name (directory-file-name tree))
+                           (when new-tree (list (file-local-name (directory-file-name new-tree)))))
                     (setq applied (if new-tree (concat "Git moved checkout to " new-tree)
                                     "Git removed checkout"))
                     (dolist (frame (frame-list))
@@ -3112,8 +3412,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
   (interactive)
   (let ((field (collect/read-copy-field field "Worktree field: " '("Path" "Branch" "Branch ref"))))
     (collect/copy-strings
-     (cl-loop for (container . tree) in (worktree/resolve-targets targets t)
-              do (worktree/require-registered container tree)
+     (cl-loop for (container tree location) in (worktree/resolve-targets targets t)
+              do (worktree/require-registered (or (nth 2 location) container) tree)
               collect
               (if (member field '("Branch" "Branch ref"))
                   (let ((ref (string-trim-right (project/git/run tree "symbolic-ref" "HEAD") "\n")))
@@ -3472,7 +3772,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                          (or (equal scope "both")
                              (equal scope (car (project/resolve-paths container)))))
                        (delete-dups (append (project/index/managed-roots)
-                                            (project/attached-projects)))))))
+                                            (project/projects-with-locations)))))))
 
 (defvar note/actions-map
   (define-keymap "o" #'note/open "r" #'note/rename
@@ -3832,7 +4132,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                              (file-readable-p org/life/file))
                     (list org/life/file))
                   (cl-loop for container in (delete-dups (append (project/index/managed-roots)
-                                                                (project/attached-projects)))
+                                                                (project/projects-with-locations)))
                            for file = (condition-case nil
                                           (project/overview/resolve-file container)
                                         (user-error nil))
@@ -4493,6 +4793,9 @@ while a minibuffer, completion-in-region session, or Transient is active."
          (remote-root
           (when remote
             (or project-root
+                (and checkout
+                     (string-prefix-p checkout (file-name-as-directory (or file directory)))
+                     checkout)
                 (and override (tramp-tramp-file-p override) override)
                 (when-let* ((project (project--get-cached directory 'project-vc nil))
                             ((not (eq project 'none))))
@@ -5490,17 +5793,17 @@ unchanged to the safe Ivy fzf reader."
              root consult-initial args remote)))
     result))
 
-(defun picker/file/open-selection (kind root initial &optional project)
+(defun picker/file/open-selection (kind root initial &optional project project-base)
   "Run one frontend-neutral file transaction of KIND below ROOT.
 
 INITIAL seeds the first prompt.  PROJECT supplies the public project object
-when KIND is `project'."
+when KIND is `project'.  PROJECT-BASE supplies a captured root for copying."
   (let ((source-marker (point-marker))
         (current-kind kind)
         (current-root root)
         (current-initial initial)
         (literal-initial (memq kind '(hierarchical project)))
-        (picker/file/collect-context (file/capture-context (and project root)))
+        (picker/file/collect-context (file/capture-context (or project-base (and project root))))
         result)
     (unwind-protect
         (progn
@@ -5569,12 +5872,11 @@ when KIND is `project'."
 (defun picker/file/root/list ()
   "Recursively search the managed worktree, stock project or current directory."
   (interactive)
-  (picker/file/open-recursively-with-options
-   (if (project/context/resolve t)
-       (worktree/require-current)
-     (if-let* ((project (project-current)))
-         (project-root project)
-       default-directory))))
+  (let ((root (if (project/context/resolve t)
+                  (worktree/require-current)
+                (when-let* ((project (project-current)))
+                  (project-root project)))))
+    (picker/file/open-selection 'recursive (or root default-directory) nil nil root)))
 
 (transient-define-prefix picker/file/menu ()
   "Configure recursive file discovery for either completion stack."
@@ -5858,7 +6160,8 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
   "Select an open buffer in the current project or current directory."
   (interactive)
   (let* ((container (project/context/resolve t))
-         (attached (and container (project/attached-checkout)))
+         (location (and container (project/current-location container)))
+         (code (or (project/location/checkout location container) (nth 2 location) container))
          (project (unless container (project-current)))
          (directory (expand-file-name default-directory))
          (build
@@ -5872,11 +6175,10 @@ Offer configured TRAMP candidates and accept an alias, hostname, or user@host."
                     (let ((path (or (buffer-file-name buffer)
                                     (buffer-local-value 'default-directory buffer))))
                       (and path
-                           (or (and attached (string-prefix-p attached (file-name-as-directory path)))
+                           (or (string-prefix-p code (file-name-as-directory path))
                                (and (not (file-remote-p path))
-                                    (or (and (not attached)
-                                             (or (equal path container)
-                                                 (file-in-directory-p path container)))
+                                    (or (and (not (file-remote-p code))
+                                             (file-in-directory-p path code))
                                         (and notes (or (equal path notes)
                                                        (file-in-directory-p path notes)))))))))
                   (buffer-list))))
@@ -9270,18 +9572,19 @@ With LOCAL-ONLY, use existing context or query only the local backend."
                           (term-sessions--directory-key directory)))))
         (setq result (term-sessions-open-with-frontend entry nil nil nil))))))
 
-(defun term/zmx/project-shell-entry (container &optional checkout)
-  "Return the stable zmx address for CONTAINER or its attached CHECKOUT."
+(defun term/zmx/project-shell-entry (container &optional location checkout)
+  "Return the stable zmx address for CONTAINER at LOCATION or its active CHECKOUT."
   (let* ((path (directory-file-name container))
          (project (replace-regexp-in-string "[^A-Za-z0-9_.-]+" "-"
                                             (file-name-nondirectory path)))
-         (identity (if checkout (concat path "\0" (directory-file-name checkout)) path))
+         (directory (or checkout (nth 2 location)))
+         (identity (if directory (concat path "\0" (directory-file-name directory)) path))
          (hash (substring (secure-hash 'sha1 identity) 0 12)))
     ;; Keep the setup session name so the same shell is available after setup.
     (list :type 'zmx
           :name (format "setup-%s--%s" hash (truncate-string-to-width project 18))
-          :directory (or checkout (file-name-directory path))
-          :cwd (and checkout (or (file-remote-p checkout 'localname) checkout)))))
+          :directory (or directory (file-name-directory path))
+          :cwd (and (equal (cadr location) "checkout") (file-local-name directory)))))
 
 (defun term/zmx/running-project-shell (entry)
   "Return an attachable ENTRY if its project shell is still running."
@@ -9294,7 +9597,8 @@ With LOCAL-ONLY, use existing context or query only the local backend."
       (plist-put (copy-sequence entry) :directory default-directory))))
 
 (defun term/zmx/project-setup-command (bash container url start-shell)
-  "Return Bash arguments to prepare CONTAINER, starting a shell if START-SHELL."
+  "Return host-local Bash arguments to prepare CONTAINER.
+Leave a login shell when START-SHELL is non-nil."
   (require 'ghostel)
   (ghostel--load-module t)
   (require 'term-sessions-frontends)
@@ -9304,15 +9608,19 @@ With LOCAL-ONLY, use existing context or query only the local backend."
     (let ((startup (make-temp-file (expand-file-name ".project-setup/prepare." container))))
       (with-temp-file startup
         (insert "trap ':' INT\n"
-                "rm -f -- " (shell-quote-argument startup t) "\n"
-                "source " (shell-quote-argument runner t) "\n"
+                "rm -f -- " (shell-quote-argument (file-local-name startup) t) "\n")
+        (if (file-remote-p container)
+            (insert-file-contents runner)
+          (insert "source " (shell-quote-argument runner t) "\n"))
+        (goto-char (point-max))
+        (insert "\n"
                 (mapconcat (lambda (arg) (shell-quote-argument arg t))
-                           (list "project_setup_prepare" container url)
+                           (list "project_setup_prepare" (file-local-name container) url)
                            " ")
                 "\n")
         (when start-shell
           (insert "exec -l \"${SHELL:-/bin/sh}\"\n")))
-      (list bash startup))))
+      (list bash (file-local-name startup)))))
 
 (defun term/zmx/project-setup-report (name container text)
   "Display TEXT in setup session NAME without sending shell input."
@@ -9576,7 +9884,8 @@ With LOCAL-ONLY, use existing context or query only the local backend."
   "Select a zmx session, starting new shells in the selected worktree."
   (interactive)
   (let* ((default-directory (project/command-directory))
-         (directories (and (project/attached-checkout) (list default-directory))))
+         (directories (and (or (project/current-location) (file-remote-p default-directory))
+                           (list default-directory))))
     (term-sessions-open
      (picker/term/zmx/read "Open session: " nil directories)
      (when current-prefix-arg
@@ -9637,8 +9946,8 @@ a target descriptor and returns non-nil when its backing terminal is live."
           (term/ghostel/resume-input))))
     (send/target/remember target)))
 
-(defun term/zmx/create-for-directory (directory &optional project-entry)
-  "Open PROJECT-ENTRY for the managed container DIRECTORY, or its directory shell."
+(defun term/zmx/create-for-directory (directory &optional project-entry container location)
+  "Open PROJECT-ENTRY for CONTAINER at LOCATION, or open a shell in DIRECTORY."
   (let* ((running (and project-entry (term/zmx/running-project-shell project-entry)))
          (buffer (when running
                    (let ((display-buffer-overriding-action window/right-split-action))
@@ -9656,9 +9965,9 @@ a target descriptor and returns non-nil when its backing terminal is live."
           (when worktrees
             (setq current (if (member current worktrees)
                               current
-                            (worktree/check (picker/worktree/read worktrees directory)
+                            (worktree/check (picker/worktree/read worktrees container location)
                                             repository)))
-            (project/context/set directory current)
+            (project/context/set container current location)
             (setq directory current))))
       (setq descriptor (list :type 'zmx
                              :name (if project-entry
@@ -9678,16 +9987,13 @@ a target descriptor and returns non-nil when its backing terminal is live."
   "Toggle the persistent zmx terminal for the current project or directory."
   (interactive)
   (let* ((container (project/context/resolve t))
-         (attached (and container
-                        (or (project/attached-checkout)
-                            (and (not (project/local-project-p container))
-                                 (not (project/setup/status container))
-                                 (project/attachments container)
-                                 (project/read-location container)))))
-         (key (if attached (cons container attached) (or container (term/context-directory))))
-         (entry (and container (term/zmx/project-shell-entry container attached))))
-    (when attached
-      (project/context/set container nil attached))
+         (location (and container (project/location-for-context container)))
+         (checkout (project/location/checkout location container))
+         (directory (or checkout (nth 2 location) container (term/context-directory)))
+         (key (if location (cons container directory) directory))
+         (entry (and container (term/zmx/project-shell-entry container location checkout))))
+    (when (and location (not (equal location (project/current-location container))))
+      (project/context/set container nil location))
     (when entry
       (require 'term-sessions-core)
       (when-let ((buffer (term-sessions--session-buffer
@@ -9697,7 +10003,7 @@ a target descriptor and returns non-nil when its backing terminal is live."
     (term/toggle-cached
      'term/zmx/directory-targets
      key
-     (lambda (key) (term/zmx/create-for-directory (or attached key) entry))
+     (lambda (_key) (term/zmx/create-for-directory directory entry container location))
      (lambda (target)
        (let ((buffer (plist-get target :buffer)))
          (and (buffer-live-p buffer) (process-live-p (get-buffer-process buffer))))))))

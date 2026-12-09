@@ -108,11 +108,17 @@ toggles the project's shell.
 
 Choose **Attach existing directory** in `SPC p c` to use a clone or linked
 checkout already on disk. Pick **Local** or an SSH destination and select
-the Git checkout root. `SPC p o` and `SPC p l` discover local containers
-and show saved attachments. Choose the machine when a project has more
-than one location. Its notes are shared across its locations and file, Git,
-and shell commands use the selected checkout. Use Embark's `u` action on
-a project row to detach a location and retain its files.
+the Git checkout root. In `SPC p o` or `SPC p l`, select the project,
+then choose a saved machine, an SSH alias, or type a hostname or `user@host`.
+For a new machine, accept or edit the suggested project path. Open uses
+the repository there or offers to create a bare clone in the project's
+zmx shell. The Git URL prompt starts with the local repository's origin
+when available. When the clone finishes, Emacs saves the machine and opens
+the project's shared overview. `Cmd+j` toggles that machine's shell.
+
+Notes are shared across the project's locations. File and Git commands use
+the selected machine's checkout. Use Embark's `u` action on a project row
+to detach a saved location and retain its files.
 
 To create a worktree later, use `SPC W c`. For a repository with a remote,
 confirm the project shell is at an empty prompt. Fetch runs in that shell
