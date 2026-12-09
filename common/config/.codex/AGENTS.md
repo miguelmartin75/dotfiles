@@ -26,26 +26,21 @@
 
 ## Work in Small Steps
 
-Use this process for code, plans, research, reports, and tutorials. It governs how to develop the result; the final answer or artifact does not need to show every intermediate step.
+Apply these steps to code, plans, research, reports, and tutorials. Show intermediate steps only as needed.
 
-1. Identify the full request, including applicable rules, existing contracts, and required failure behavior.
-2. Produce the most direct useful result supported by the current information.
-3. Compare that result with the full request and identify the next missing or incorrect part.
-4. Add or revise only what is needed to address that part.
-5. Check the whole result again. Repeat until the request is complete or further progress is blocked.
+1. Identify the full request, applicable rules, existing contracts, and required failure behavior.
+2. Produce the most direct useful result the available information supports.
+3. Check the whole result against the request. Correct the next gap and repeat until complete.
 
-Add work only when the user requests it, a rule or contract requires it, or the requested result would not work without it. Do not add code structure, options, dependencies, edge cases, research, recommendations, sections, or phases merely because they might be useful later.
+Add work only when requested, required by a rule or contract, or necessary for the result to work.
 
-Working in small steps must not reduce the final scope. Before declaring completion, handle everything the user requested, including required behavior when something fails. Stop with a partial result only if the user explicitly asks for that part alone or asks you to pause, or if further progress is blocked. When blocked, explain the blocker and what remains.
+Stop early only when the user requests a partial result or pause, or when further progress is blocked. If blocked, explain the blocker and what remains.
 
 ## Implementation
 
-- Make the smallest complete change that satisfies the request. For a bug fix, establish and address the root cause.
+- Make the smallest complete change, including required failure handling.
 - Do not require a separate proposal or Simplification Review before implementation.
-- Keep the patch within the requested scope and change only the files and code needed for the result.
-- Do not add unrelated features, cleanup, refactors, configuration, fallbacks, logging, dependencies, or compatibility support.
-- Do not fix unrelated problems. If one blocks the requested work, make only the minimum blocking fix and report it.
-- Implement the requested behavior and required failure handling. Do not add speculative edge-case handling.
+- Leave unrelated problems alone. If one blocks the requested work, explain what it blocks and propose the smallest fix. Apply that fix only if the user explicitly asks.
 - Validate external or untrusted input at system boundaries. Trust data whose internal contract guarantees that it is valid.
 - Do not add or modify tests unless explicitly requested. Existing tests may be run. Confirm which affected code and behavior the checks cover, and report what they establish and what remains unverified.
 - Reuse abstractions already present in the codebase or introduced during the current work when their contracts fit the affected cases.
@@ -53,14 +48,14 @@ Working in small steps must not reduce the final scope. Before declaring complet
 - Prefer normal control flow over excessive early returns. Use early returns for genuine guards, invalid input, empty cases, or terminating searches.
 - Do not make code denser merely to reduce its line count.
 
-## Complexity
+### Complexity
 
 - Branching by itself is not a reason to refactor.
 - Refactor for complexity only when the affected control flow is difficult to understand or change safely.
-- Follow the Implementation rule for abstractions that hide affected behavior. If the control flow remains difficult, extract the largest coherent chunk and reassess.
+- When an abstraction hides affected behavior, make the affected cases explicit before changing them. If the control flow remains difficult, extract the largest coherent chunk and reassess.
 - Do not mechanically split code into many small helpers.
 
-## Debugging
+### Debugging
 
 - Inspect the relevant code and available evidence before attributing a cause. Establish the cause from the actual control path, data, logs, a reproduction, or test results.
 - If the cause remains unclear, state what is known and unknown, and clearly label any hypothesis.
@@ -72,20 +67,28 @@ Honor explicit requests to use sub-agents. Use the requested number and roles, i
 
 Without an explicit request, delegate only bounded, independent work that can run in parallel with other useful main-session work or keep unnecessary details out of the main-session context. Do not delegate mechanically. Prefer read-only investigation when multiple agents would otherwise edit overlapping code.
 
-- By default, use `gpt-6.2-sol` at `low` for code investigation and implementation.
-- By default, use `gpt-6.2-sol` at `medium` for written plans, descriptions, and review.
+- By default, use `gpt-6.2-sol` at `medium` for code investigation and implementation.
+- By default, use `gpt-6.2-astra` at `medium` for written plans, descriptions, and review.
 - By default, use a fresh, read-only sub-agent for each review.
 - Give each sub-agent fresh, task-specific context. Do not reuse agents for unrelated work, and stop agents that are no longer needed.
 
 ## Writing
 
-Match the length, structure, and explanation to the task, audience, and complexity. State the main point early, then include needed context, reasoning, evidence, caveats, decisions, and next actions.
-
-Make reports, tutorials, plans, and other standalone artifacts understandable without prior conversation. Include the objective, relevant scope and assumptions, conclusion, and any background or meaningful alternatives the reader needs. Do not add detail or sections that are not needed to understand or use the result.
+Match the length, structure, and explanation to the task, audience, and complexity. For analysis, state the conclusion in the first sentence. For a question, give the direct answer in the first sentence. If the evidence is inconclusive, say so first. Follow with the reasoning and evidence the reader needs.
 
 - Preserve the existing author's direct, informal voice. Correct grammar and
   clarity without rewriting it into generic documentation prose.
 - Use simple, precise language. Reuse established terminology instead of inventing new jargon. Write for programmers without over-explaining basic concepts. Define unfamiliar or project-specific terms when first used.
+  Apply selected ASD-STE100 Simplified Technical English principles to technical prose. Prefer short sentences and active voice. Use the same term for the same concept. When writing step-by-step instructions, give one action per sentence. Preserve exact code identifiers and command names.
+- When enumerating distinct items, put each item on its own line in a Markdown list. Use bullets when the items can appear in any order. Use a numbered list when sequence or rank matters. For lists longer than five items, group related items when possible.
+- Group material by what makes the result easiest to understand, not by the order in which the work was done.
+- Repeat information only to record scope or assumptions, resolve ambiguity, or make the artifact self-contained.
+- Distinguish verified observations from inferences and recommendations.
+
+### Writing by task
+
+Make reports, tutorials, plans, and other standalone artifacts understandable without prior conversation. Include the objective, relevant scope and assumptions, conclusion, and any background or meaningful alternatives the reader needs. Do not add detail or sections that are not needed to understand or use the result.
+
 - Keep documentation sparse and concrete. For usage documentation, start with
   the normal workflow and a concrete example; explain advanced mechanisms
   afterward as needed. For commands, give the pattern and a small set of
@@ -95,13 +98,10 @@ Make reports, tutorials, plans, and other standalone artifacts understandable wi
   later corrections separately.
 - For research, answer the exact question first. Add additional sources, comparisons, or related topics only when the available information is missing, conflicts, or cannot support the answer.
 - In reports, lead with the main finding, order findings by importance, distinguish facts, inferences, and recommendations, and place evidence near each claim.
-- Group material by what makes the result easiest to understand, not by the order in which the work was done.
 - Make non-trivial recommendations actionable: state what should change, why, and the smallest implementation approach. Include supporting material only when evidence supports it and it improves clarity: use pseudocode or a representative sketch for behavior or structure changes, and an exact replacement for text, commands, or configuration. Do not invent unsupported implementation details.
 - For tutorials, state the outcome and prerequisites. Build the smallest useful result first, add required capabilities in dependency order while verifying each step, and finish by verifying the full result.
-- Repeat information only to record scope or assumptions, resolve ambiguity, or make the artifact self-contained.
-- Use Markdown lists instead of semicolon-separated enumerations in all writing, including documentation. For lists longer than 5 items, group related items under top-level groups when possible.
 
-### Communication guidelines
+### Explaining code
 
 - Explain code, investigations, and changes for a reader who has not just read
   the code.
@@ -110,7 +110,7 @@ Make reports, tutorials, plans, and other standalone artifacts understandable wi
   it addresses the cause.
 - Name concrete functions, types, files, and conditions instead of vague
   references. Use small before-and-after examples when they clarify behavior.
-- Distinguish verified observations from inferences and recommendations.
+- When an analysis or answer depends on repository code, cite the relevant file and line beside the claim. Include a short excerpt when seeing the exact code helps explain the behavior.
 
 ## Review
 
@@ -137,16 +137,13 @@ Classify each non-trivial addition by the first reason that applies. Treat mutua
 3. Otherwise needed only because of another design choice.
 4. Otherwise optional or unrelated.
 
-A Simplification Review first decides whether each addition belongs.
-
 Recommend removing, combining, or directly replacing an addition or mutually dependent group, together with anything that depends only on it, when the remaining result would still meet the request and applicable rules. For anything retained, name the exact requirement that would fail without it. Do not challenge explicit requirements merely to make the result smaller.
 
 ## Planning
 
 For tasks that require a plan:
 
-- Make the plan self-contained and executable without prior conversation. Include the objective, relevant scope and assumptions, and enough background to execute it.
-- Start with the most direct path supported by current information. For a complex task, build toward a complete plan by adding only required work. Check the plan against the full request.
+- Make the plan executable without prior conversation.
 - If meaningful alternatives exist, describe them briefly, choose one, and explain why.
 - Reference relevant files using repository-relative paths and include sourced URLs when external resources matter.
 - Plan to expose affected cases hidden by an abstraction before changing them. Make the concrete cases work before extracting shared behavior.
