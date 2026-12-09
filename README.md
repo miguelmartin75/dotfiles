@@ -100,12 +100,24 @@ actions on marked rows, and `g r` to refresh.
 copies the exact zmx session name. Use `M-x term-sessions-list` for the
 sortable session table and `SPC r v` for the full review queue.
 
-`SPC p c` switches to the new project and starts Git in a zmx session such
-as `demo.shell`. `Cmd+j` toggles that shell during and after setup. At the
-login-shell prompt, run `M-x project/setup/continue` to select the checkout.
-Run it again after checkout to create notes and register the project. The
-shell moves into the checkout and stays open. Use `SPC q d` to stop it, or
-run `SPC p c` with the same scope and name to reopen an in-progress session.
+`SPC p c` starts Git in a zmx session such as `demo.shell`. A successful
+clone or init adds the project to Open and creates its notes. Choose an
+initial branch or **Skip initial checkout**. Run `SPC p c` with the same
+scope and name to resume setup, including a completed bare clone. `Cmd+j`
+toggles the project's shell.
+
+Choose **Attach existing directory** in `SPC p c` to use a clone or linked
+checkout already on disk. Pick **Local** or an SSH destination and select
+the Git checkout root. `SPC p o` and `SPC p l` discover local containers
+and show saved attachments. Choose the machine when a project has more
+than one location. Its notes are shared across its locations and file, Git,
+and shell commands use the selected checkout. Use Embark's `u` action on
+a project row to detach a location and retain its files.
+
+To create a worktree later, use `SPC W c`. For a repository with a remote,
+confirm the project shell is at an empty prompt. Fetch runs in that shell
+before branch selection. For the first worktree, you can check out an
+existing branch or create a new one. Use `SPC q d` to stop a zmx session.
 
 Use `SPC f y` to copy the visiting file's full path or the file at point in
 Dired. Dired also supports `C-c w`. Use `SPC b y` to copy the buffer name,

@@ -1,14 +1,36 @@
+project_setup_status() {
+    local status=$1 state=$2 temporary
+    temporary=$(mktemp "$status.XXXXXXXX") &&
+        printf '%s\n' "$state" > "$temporary" &&
+        mv -f -- "$temporary" "$status"
+}
+
 project_setup_prepare() (
-    result=$1 branches=$2 container=$3 url=$4
-    if [[ -e "$result" ]] || ! mkdir -- "$result.claim"; then
-        exit
+    container=$1 url=$2 setup="$1/.project-setup"
+    result="$setup/status"
+    claim="$setup/prepare.claim"
+    staging= started=
+    if ! mkdir -- "$claim"; then
+        printf 'Repository preparation is already running for %s\n' "$container" >&2
+        exit 1
     fi
 
-    trap 'status=$?; printf "%s\n" "$status" > "$result.tmp" && mv -f -- "$result.tmp" "$result"' EXIT
+    trap 'status=$?; if [[ -n "$staging" ]]; then rm -rf -- "$staging"; fi
+          if [[ $status != 0 && -n "$started" ]]; then project_setup_status "$result" prepare-failed; fi
+          rmdir -- "$claim"' EXIT
     trap 'exit 130' INT
-    set -o pipefail
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
 
     cd -- "$container" || exit "$?"
+    if [[ -e "$container/.bare" || -L "$container/.bare" ]]; then
+        printf 'The repository path already exists: %s\n' "$container/.bare" >&2
+        exit 1
+    fi
+    started=1
+    project_setup_status "$result" preparing || exit "$?"
+    staging=$(mktemp -d "$setup/git.XXXXXXXX") || exit "$?"
+
     if [[ -n "$url" ]]; then
         display_url=$url
         if [[ $url == *://* ]]; then
@@ -19,29 +41,43 @@ project_setup_prepare() (
             fi
         fi
         printf '+ git clone --bare --progress -- %q %q\n' "$display_url" "$container/.bare"
-        git clone --bare --progress -- "$url" "$container/.bare" || exit "$?"
+        git clone --bare --progress -- "$url" "$staging/.bare" || exit "$?"
     else
-        (set -x; git init --bare -- "$container/.bare") || exit "$?"
+        (set -x; git init --bare -- "$staging/.bare") || exit "$?"
     fi
 
-    (set -x; git -C "$container" --git-dir=.bare for-each-ref '--format=%(refname:short)' refs/heads) |
-        tee -- "$branches"
-    exit "$?"
+    mv -n -- "$staging/.bare" "$container" || exit "$?"
+    if [[ ! -d "$staging/.bare" ]]; then
+        project_setup_status "$result" prepared
+    fi
 )
 
 project_setup_checkout() (
-    result=$1 container=$2 target=$3 branch=$4 orphan=$5
-    if [[ -e "$result" ]] || ! mkdir -- "$result.claim"; then
-        exit
+    container=$1 target=$2 branch=$3 orphan=$4
+    setup="$container/.project-setup"
+    result="$setup/status"
+    claim="$setup/checkout.claim"
+    started=
+    if ! mkdir -- "$claim"; then
+        printf 'Checkout is already running for %s\n' "$container" >&2
+        exit 1
     fi
 
-    trap 'status=$?; printf "%s\n" "$status" > "$result.tmp" && mv -f -- "$result.tmp" "$result"' EXIT
+    trap 'status=$?; if [[ $status != 0 && -n "$started" ]]; then project_setup_status "$result" checkout-failed; fi
+          rmdir -- "$claim"' EXIT
     trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
 
+    [[ $(cat -- "$result") == checkout-pending ]] || exit 1
+    started=1
+    project_setup_status "$result" checking-out || exit "$?"
     if [[ "$orphan" == 1 ]]; then
-        (set -x; git -C "$container" --git-dir=.bare worktree add --orphan -b "$branch" -- "$target")
+        (set -x; git -C "$container" --git-dir=.bare worktree add --orphan -b "$branch" -- "$target") ||
+            exit "$?"
     else
-        (set -x; git -C "$container" --git-dir=.bare worktree add -- "$target" "$branch")
+        (set -x; git -C "$container" --git-dir=.bare worktree add -- "$target" "$branch") ||
+            exit "$?"
     fi
-    exit "$?"
+    project_setup_status "$result" complete
 )
