@@ -22,7 +22,7 @@ Worktree creation and deletion can materialize or remove an entire checkout. The
 
 `SPC W c` opens the branch picker from stored refs on the selected machine. `C-c C-r` fetches in the project shell and returns to the picker with its input intact. When an asynchronous checkout succeeds, Emacs opens it in the invoking project view if it is still current. `Cmd+j` uses that worktree context. Git checks continue while a minibuffer prompt is open. A pending confirmation runs after the prompt exits.
 
-The audit found 29 calls to `project/git/run` in 13 definitions at `a8be26f`. The code below shows the revised picker, process runner, and safety checks. The audit table records the original call sites. This comparison includes all 13 audited definitions, the direct origin lookup, the shared runner, and the control flow around the calls.
+The audit found 29 calls to `project/git/run` in 13 definitions at `a8be26f`. The code below records the proposal for the revised picker, process runner, and safety checks. The execution history records changes made during implementation and review. The audit table records the original call sites. This comparison includes all 13 audited definitions, the direct origin lookup, the shared runner, and the control flow around the calls.
 
 ```text
 ./
@@ -45,7 +45,7 @@ Validate in batch Emacs with disposable managed and attached repositories. Confi
 
 ### `project/git/run`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1039)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1039)
 
 **Before and after**
 
@@ -245,7 +245,7 @@ PARSE turns Git output into completion rows. REFRESH reopens the same prompt."
 
 ### `worktree/read-start-commit`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1807)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1807)
 
 **Before**
 
@@ -295,7 +295,7 @@ PARSE turns Git output into completion rows. REFRESH reopens the same prompt."
 
 ### `worktree/fetch-branches`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L3091)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3091)
 
 The Before excerpt abbreviates the fixed system POSIX shell path as `sh`. The replacement constructs the same system path for launch, script execution, and the fallback login shell.
 
@@ -551,7 +551,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
 
 ### `worktree/create`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L3199)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3199)
 
 **Before**
 
@@ -894,7 +894,7 @@ With SYNCHRONOUS, run COMMAND before resuming. NOQUERY allows an async command t
 
 ### `worktree/check-clean-checkouts`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L2495)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2495)
 
 **Before**
 
@@ -1017,7 +1017,7 @@ fi
 
 ### `project/operation/preflight`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L2553)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2553)
 
 **Before**
 
@@ -1214,7 +1214,7 @@ With SYNCHRONOUS, complete the checkout checks before returning."
 
 ### `project/operation/confirm-and-apply`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L2647)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2647)
 
 **Before**
 
@@ -1405,7 +1405,7 @@ With SYNCHRONOUS, complete the checkout checks before returning."
 
 ### `worktree/confirm-and-apply`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L3289)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3289)
 
 **Before**
 
@@ -1651,7 +1651,7 @@ With SYNCHRONOUS, complete the checkout checks before returning."
 
 ### `worktree/move`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L3389)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3389)
 
 **Before and after**
 
@@ -1665,7 +1665,7 @@ With SYNCHRONOUS, complete the checkout checks before returning."
 
 ### `worktree/delete`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L3394)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3394)
 
 **Before and after**
 
@@ -1681,36 +1681,36 @@ With SYNCHRONOUS, complete the checkout checks before returning."
 
 | Source call | Function | Proposed execution |
 |---|---|---|
-| [1150](../../../../common/config/.config/emacs/init.el#L1150) | `project/attachment/require-checkout` | Sync |
-| [1169](../../../../common/config/.config/emacs/init.el#L1169) | `project/location/require-managed` | Sync |
-| [1216](../../../../common/config/.config/emacs/init.el#L1216) | `worktree/check` | Sync |
-| [1218](../../../../common/config/.config/emacs/init.el#L1218) | `worktree/check` | Sync |
-| [1226](../../../../common/config/.config/emacs/init.el#L1226) | `worktree/git/registered-paths` | Sync |
-| [1459](../../../../common/config/.config/emacs/init.el#L1459) | `worktree/require-current` | Sync |
-| [1813](../../../../common/config/.config/emacs/init.el#L1813) | `worktree/read-start-commit` | Async ref listing |
-| [1821](../../../../common/config/.config/emacs/init.el#L1821) | `worktree/read-start-commit` | Sync |
-| [1947](../../../../common/config/.config/emacs/init.el#L1947) | `project/setup/watch` | Sync |
-| [2366](../../../../common/config/.config/emacs/init.el#L2366) | `worktree/repair-after-move` | Sync |
-| [2500](../../../../common/config/.config/emacs/init.el#L2500) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
-| [2502](../../../../common/config/.config/emacs/init.el#L2502) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
-| [2516](../../../../common/config/.config/emacs/init.el#L2516) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
-| [2524](../../../../common/config/.config/emacs/init.el#L2524) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
-| [2525](../../../../common/config/.config/emacs/init.el#L2525) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
-| [2600](../../../../common/config/.config/emacs/init.el#L2600) | `project/operation/preflight` | Sync |
-| [2607](../../../../common/config/.config/emacs/init.el#L2607) | `project/operation/preflight` | Sync |
-| [2609](../../../../common/config/.config/emacs/init.el#L2609) | `project/operation/preflight` | Sync |
-| [2627](../../../../common/config/.config/emacs/init.el#L2627) | `project/operation/preflight` | Batched submodule scan, synchronous final pass for project deletion |
-| [3216](../../../../common/config/.config/emacs/init.el#L3216) | `worktree/create` | Sync |
-| [3222](../../../../common/config/.config/emacs/init.el#L3222) | `worktree/create` | Sync |
-| [3259](../../../../common/config/.config/emacs/init.el#L3259) | `worktree/create` | Async |
-| [3261](../../../../common/config/.config/emacs/init.el#L3261) | `worktree/create` | Async |
-| [3263](../../../../common/config/.config/emacs/init.el#L3263) | `worktree/create` | Sync |
-| [3267](../../../../common/config/.config/emacs/init.el#L3267) | `worktree/create` | Sync |
-| [3270](../../../../common/config/.config/emacs/init.el#L3270) | `worktree/create` | Async |
-| [3346](../../../../common/config/.config/emacs/init.el#L3346) | `worktree/confirm-and-apply` | Sync move, async remove |
-| [3408](../../../../common/config/.config/emacs/init.el#L3408) | `worktree/copy-identifier` | Sync |
-| [3413](../../../../common/config/.config/emacs/init.el#L3413) | `worktree/copy-identifier` | Sync |
-| [1561](../../../../common/config/.config/emacs/init.el#L1561) | `project/local-origin` | Direct sync origin lookup |
+| [1150](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1150) | `project/attachment/require-checkout` | Sync |
+| [1169](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1169) | `project/location/require-managed` | Sync |
+| [1216](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1216) | `worktree/check` | Sync |
+| [1218](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1218) | `worktree/check` | Sync |
+| [1226](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1226) | `worktree/git/registered-paths` | Sync |
+| [1459](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1459) | `worktree/require-current` | Sync |
+| [1813](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1813) | `worktree/read-start-commit` | Async ref listing |
+| [1821](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1821) | `worktree/read-start-commit` | Sync |
+| [1947](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1947) | `project/setup/watch` | Sync |
+| [2366](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2366) | `worktree/repair-after-move` | Sync |
+| [2500](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2500) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2502](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2502) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2516](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2516) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2524](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2524) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2525](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2525) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2600](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2600) | `project/operation/preflight` | Sync |
+| [2607](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2607) | `project/operation/preflight` | Sync |
+| [2609](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2609) | `project/operation/preflight` | Sync |
+| [2627](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2627) | `project/operation/preflight` | Batched submodule scan, synchronous final pass for project deletion |
+| [3216](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3216) | `worktree/create` | Sync |
+| [3222](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3222) | `worktree/create` | Sync |
+| [3259](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3259) | `worktree/create` | Async |
+| [3261](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3261) | `worktree/create` | Async |
+| [3263](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3263) | `worktree/create` | Sync |
+| [3267](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3267) | `worktree/create` | Sync |
+| [3270](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3270) | `worktree/create` | Async |
+| [3346](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3346) | `worktree/confirm-and-apply` | Sync move, async remove |
+| [3408](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3408) | `worktree/copy-identifier` | Sync |
+| [3413](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3413) | `worktree/copy-identifier` | Sync |
+| [1561](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1561) | `project/local-origin` | Direct sync origin lookup |
 
 ## Full metadata definitions
 
@@ -1718,7 +1718,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `project/attachment/require-checkout`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1138)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1138)
 
 **Before and after**
 
@@ -1744,7 +1744,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `project/location/require-managed`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1161)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1161)
 
 **Before and after**
 
@@ -1766,7 +1766,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `worktree/check`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1211)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1211)
 
 **Before and after**
 
@@ -1787,7 +1787,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `worktree/git/registered-paths`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1223)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1223)
 
 **Before and after**
 
@@ -1807,7 +1807,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `worktree/require-current`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1445)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1445)
 
 **Before and after**
 
@@ -1848,7 +1848,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `project/local-origin`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1547)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1547)
 
 **Before and after**
 
@@ -1877,7 +1877,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `project/setup/watch`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L1880)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L1880)
 
 **Before and after**
 
@@ -2013,7 +2013,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `worktree/repair-after-move`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L2360)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L2360)
 
 **Before and after**
 
@@ -2035,7 +2035,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ### `worktree/copy-identifier`
 
-[Current definition](../../../../common/config/.config/emacs/init.el#L3399)
+[Baseline definition](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/common/config/.config/emacs/init.el#L3399)
 
 **Before and after**
 
@@ -2062,7 +2062,7 @@ These complete forms cover the rest of the audited call sites and the direct loc
 
 ## Worktree usage documentation
 
-[Current README](../../../../README.md#L125)
+[Baseline README](https://github.com/miguelmartin75/dotfiles/blob/a8be26fecb9ad642bb7edaf83f90a8834b8b9ebf/README.md#L125)
 
 **Before**
 
@@ -2089,8 +2089,15 @@ project view is still current. Use `SPC q d` to stop a zmx session.
 - Disposable Git fixtures checked sparse worktrees, initialized nested submodules, ignored files, hidden changes, unusual filenames, and more than a megabyte of flagged paths. The live index kept its original flags and bytes.
 - A real fetch through a test shell exercised the host-side watcher. A simulated picker kept its input on refresh. A populated worktree opened on success, and a failed add opened the only diagnostic buffer.
 - A combined batch fixture exercised overlapping reservations, both move destinations before the first scan, a direct write caught before whole-project deletion, and a save from an indirect buffer blocked during worktree removal.
-- The installed TRAMP handler passed both launch modes with a local-shell fixture. Integrated GUI interaction and live SSH or Ghostel behavior remain unverified.
+- The installed TRAMP handler passed both launch modes with a local-shell fixture. GUI interaction and live SSH or Ghostel validation were pending at the proposal stage.
 
 ## Execution history
 
-Current classification is `planned`. Phase 1 and Phase 2 are pending. No implementation commits exist. The checks above validate draft definitions against the `a8be26f` source baseline. The documentation commit records the revised proposal.
+Current classification is `done`. Both phases were implemented and validated at [b0adf64](https://github.com/miguelmartin75/dotfiles/commit/b0adf64c449b0057f8ad75eb89c8f43a868b8e6b). This completion record is a documentation-only validation commit.
+
+- Phase 1 batch fixtures covered managed and attached stored refs, a stale invoking view, synchronous orphan creation, and populated Git add success and failure. Successful adds opened the checkout without a diagnostic buffer. Failed adds displayed Git output and released the reservation.
+- Live loopback SSH with Ghostel and zmx covered refresh success, Git failure, and terminal detach. Interactive terminal Emacs verified the actual `C-c C-r` binding, restored input, refreshed refs, checkout opening and tab context, and the working directory of the shell opened by the `Cmd+j` command. The physical macOS key event was outside the fixture.
+- Phase 2 fixtures covered subprocess exit and signal handling, nested minibuffer deferral, command environments, overlapping reservations, upfront move destinations, cancellation, the final deletion scan catching a direct write, indirect-buffer save blocking, and tab changes after successful Git mutations. Local scans preserved index bytes and cleaned up temporary files for clean and failing sparse, split-index, nested-submodule, unusual-filename, and large flagged-path fixtures. Loopback SSH scans also preserved index bytes and rejected an ignored file.
+- The first combined review identified two issues. `Cmd+j` now uses the selected managed checkout when a running project shell would bypass it. An unborn checkout with a remote can reach the refresh picker. Both fixes passed validation, including reuse of an attached setup shell already in the target checkout.
+- Fixture failures also led to bypassing TRAMP's cached file attributes when opening a new checkout, checking reservations with the containing filesystem's case rules, and skipping indirect buffers already killed by removing their base buffer. The second combined review found no remaining P0 through P2 issues.
+- The preceding proposal checks cover draft definitions against the `a8be26f` baseline. The revised proposal is recorded in the documentation-only commit [d294089](https://github.com/miguelmartin75/dotfiles/commit/d294089eee7645ce5818999bd241f05be048444c).
