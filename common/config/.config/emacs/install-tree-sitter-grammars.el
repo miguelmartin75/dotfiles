@@ -106,8 +106,6 @@
               (unwind-protect
                   (progn
                     (rename-file staged-library library t)
-                    (unless (file-exists-p library)
-                      (error "Tree-sitter grammar swap failed: %s" language))
                     (setq swapped t))
                 (cond
                  (swapped

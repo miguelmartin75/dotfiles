@@ -103,8 +103,9 @@ sortable session table and `SPC r v` for the full review queue.
 `SPC p c` starts Git in a zmx session such as `demo.shell`. A successful
 clone or init adds the project to Open and creates its notes. Choose an
 initial branch or **Skip initial checkout**. Run `SPC p c` with the same
-scope and name to resume setup, including a completed bare clone. `Cmd+j`
-toggles the project's shell.
+scope and name to resume setup, including a completed bare clone. Leave an
+existing project shell at an empty prompt when retrying setup. `Cmd+j` toggles
+the project's shell.
 
 Choose **Attach existing directory** in `SPC p c` to use a clone or linked
 checkout already on disk. Pick **Local** or an SSH destination and select
@@ -112,18 +113,19 @@ the Git checkout root. In `SPC p o` or `SPC p l`, select the project,
 then choose a saved machine, an SSH alias, or type a hostname or `user@host`.
 For a new machine, accept or edit the suggested project path. Open uses
 the repository there or offers to create a bare clone in the project's
-zmx shell. The Git URL prompt starts with the local repository's origin
-when available. When the clone finishes, Emacs saves the machine and opens
-the project's shared overview. `Cmd+j` toggles that machine's shell.
+zmx shell. The Git URL prompt shows the destination and starts with the local
+repository's origin when available. When the clone finishes, Emacs saves the
+machine and opens the project's shared overview. `Cmd+j` toggles that
+machine's shell.
 
 Notes are shared across the project's locations. File and Git commands use
 the selected machine's checkout. Use Embark's `u` action on a project row
 to detach a saved location and retain its files.
 
-To create a worktree later, use `SPC W c`. For a repository with a remote,
-confirm the project shell is at an empty prompt. Fetch runs in that shell
-before branch selection. For the first worktree, you can check out an
-existing branch or create a new one. Use `SPC q d` to stop a zmx session.
+To create a worktree later, use `SPC W c`. Leave the project shell at an empty
+prompt while the command runs. Repositories with a remote fetch in that shell.
+For the first worktree, you can check out an existing branch or create a new
+one. Use `SPC q d` to stop a zmx session.
 
 Use `SPC f y` to copy the visiting file's full path or the file at point in
 Dired. Dired also supports `C-c w`. Use `SPC b y` to copy the buffer name,

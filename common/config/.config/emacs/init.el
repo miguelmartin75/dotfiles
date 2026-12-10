@@ -146,8 +146,7 @@
 (let ((backup-dir "~/tmp/emacs/backups")
       (auto-saves-dir "~/tmp/emacs/auto-saves/"))
   (dolist (dir (list backup-dir auto-saves-dir))
-    (when (not (file-directory-p dir))
-      (make-directory dir t)))
+    (make-directory dir t))
   (setq backup-directory-alist `(("." . ,backup-dir)) auto-save-file-name-transforms `((".*" ,auto-saves-dir t))
         auto-save-list-file-prefix (concat auto-saves-dir ".saves-")))
 
@@ -1187,13 +1186,13 @@ CODE and NOTES are absolute directory names. A path need not exist."
   (let ((project-prune-zombie-projects nil))
     (project-known-project-roots)))
 
-(defun project/index/managed-roots ()
-  "Return exact stored roots for valid managed containers."
+(defun project/index/managed-roots (&optional canonical)
+  "Return stored roots for valid managed containers, canonicalized if requested."
   (let (seen)
     (cl-loop for root in (project/index/remembered-roots)
              for code = (cdr (project/find-container root))
              when (and code (not (member code seen)))
-             collect root and do (push code seen))))
+             collect (if canonical code root) and do (push code seen))))
 
 (defun project/index/remember-root (root)
   "Remember ROOT through stock project.el without pruning other entries.
@@ -1435,14 +1434,17 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
         (let* ((prefix (project/machine-prefix machine))
                (paths (project/resolve-paths container))
                (default (format "%s~/projects/%s/%s/" (or prefix "") (car paths) (cadr paths)))
-               (path (read-directory-name (format "Project directory on %s: " machine) default)))
+               (prompt (format "Project directory on %s: " machine))
+               (path (if prefix
+                         (completion/call-with-native #'read-directory-name prompt default)
+                       (read-directory-name prompt default))))
           (unless (equal prefix (file-remote-p path))
             (user-error "Select a project directory on %s" machine))
           (list machine nil (file-name-as-directory (expand-file-name path)))))))
 
-(defun worktree/require-current ()
-  "Return or select a usable checkout for the active project."
-  (let* ((container (project/context/resolve))
+(defun worktree/require-current (&optional container)
+  "Return or select a usable checkout for CONTAINER or the active project."
+  (let* ((container (or container (project/context/resolve)))
          (current (worktree/current))
          (location (project/location-for-context container))
          (directory (or (nth 2 location) container)))
@@ -1474,15 +1476,14 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
 
 (defun project/command-directory ()
   "Return the project's selected checkout, or cwd outside a project."
-  (if (project/context/resolve t)
-      (worktree/require-current)
+  (if-let* ((container (project/context/resolve t)))
+      (worktree/require-current container)
     default-directory))
 
 (defun worktree/show (container target &optional preserve location)
-  "Show TARGET in the current pane and commit CONTAINER and LOCATION.
+  "Show verified TARGET in the current pane and commit CONTAINER and LOCATION.
 With PRESERVE, visit the source file's counterpart and numeric position."
   (let* ((directory (or (nth 2 location) container))
-         (target (worktree/check target (expand-file-name ".bare" directory)))
          (file (and preserve buffer-file-name))
          (root (and file (worktree/find-enclosing directory file)))
          (relative (and root (file-relative-name
@@ -1584,7 +1585,7 @@ of a freshly prepared repository without choosing a worktree."
              (worktrees (when (and managed (not prepared))
                           (seq-filter (lambda (tree)
                                         (ignore-error user-error (worktree/check tree repository)))
-                                      (worktree/project/registered-paths directory))))
+                                      (worktree/git/registered-paths directory "--git-dir=.bare"))))
              (target (when worktrees
                        (worktree/check (picker/worktree/read worktrees container selected) repository)))
              (buffer (cond
@@ -1620,13 +1621,8 @@ of a freshly prepared repository without choosing a worktree."
 (defun project/open-in-tabs (targets)
   "Open each selected project in a separate tab."
   (interactive (list (picker/read-source 'my/project-open "Open project: " #'project/open-candidates)))
-  (let ((roots (collect/resolve-targets targets)))
-    (when (or (and (length< roots 2)
-                   (not (collect/explicitly-marked-p targets)))
-              (yes-or-no-p (concat "Open each of these projects in a separate tab?\n"
-                                    (mapconcat #'identity roots "\n") "\n")))
-      (dolist (root roots)
-        (project/open root t)))))
+  (dolist (root (collect/resolve-targets targets))
+    (project/open root t)))
 
 (defun project/open-overview (&optional targets)
   "Visit the overview of this project or each selected project in this tab."
@@ -1639,24 +1635,19 @@ of a freshly prepared repository without choosing a worktree."
                   unless (and (file-regular-p overview) (project/path/under-truename-p overview notes))
                   do (user-error "Project overview is missing or inaccessible: %s" overview)
                   collect (cons container overview))))
-    (when (or (and (length< overviews 2)
-                   (not (collect/explicitly-marked-p targets)))
-              (yes-or-no-p (concat "Open these project overviews?\n"
-                                    (mapconcat #'cdr overviews "\n") "\n")))
-      (dolist (entry overviews)
-        (let* ((container (car entry))
-               (same-project (equal container (tab/current-property 'my/project-container))))
-          (switch-to-buffer (find-file-noselect (cdr entry)))
-          (project/context/set container
-                               (and same-project (worktree/current))
-                               (and same-project (project/current-location))))))))
+    (dolist (entry overviews)
+      (let* ((container (car entry))
+             (same-project (equal container (tab/current-property 'my/project-container))))
+        (switch-to-buffer (find-file-noselect (cdr entry)))
+        (project/context/set container
+                             (and same-project (worktree/current))
+                             (and same-project (project/current-location)))))))
 
 (defun project/notes/scaffold (container &optional check-only)
   "Validate CONTAINER's notes paths, creating missing ones unless CHECK-ONLY."
   (let* ((notes (project/notes/require-directory container))
          (directory (expand-file-name "notes" notes))
-         (overview (expand-file-name "project.org" notes))
-         (name (nth 1 (project/resolve-paths container))))
+         (overview (expand-file-name "project.org" notes)))
     (when (or (file-symlink-p directory)
               (and (file-exists-p directory) (not (file-directory-p directory))))
       (user-error "Expected a notes directory at %s" directory))
@@ -1667,7 +1658,8 @@ of a freshly prepared repository without choosing a worktree."
       (make-directory directory t)
       (unless (file-exists-p overview)
         (with-temp-buffer
-          (insert "#+title: " name "\n\n* Overview\n\n* Tasks\n\n* Notes\n")
+          (insert "#+title: " (file-name-nondirectory (directory-file-name notes))
+                  "\n\n* Overview\n\n* Tasks\n\n* Notes\n")
           (write-region (point-min) (point-max) overview nil 'silent nil 'excl))))
     notes))
 
@@ -1677,9 +1669,10 @@ of a freshly prepared repository without choosing a worktree."
                     (user-error "Invalid logical project: %s" container)))
          (machine (completing-read "Machine: " (cons "Local" (project/ssh-destinations)) nil nil))
          (prefix (project/machine-prefix machine))
-         (directory (read-directory-name "Git checkout: "
-                                         (if prefix (concat prefix "~/") (expand-file-name "~/" "/"))
-                                         nil t))
+         (directory (if prefix
+                        (completion/call-with-native #'read-directory-name
+                                                     "Git checkout: " (concat prefix "~/") nil t)
+                      (read-directory-name "Git checkout: " (expand-file-name "~/" "/") nil t)))
          (anchor (nth 2 paths)))
     (unless (equal prefix (file-remote-p directory))
       (user-error "Select a checkout on %s" machine))
@@ -1694,9 +1687,10 @@ of a freshly prepared repository without choosing a worktree."
 (defun project/detach (&optional targets)
   "Remove a saved location of one selected project, preserving its files and notes."
   (interactive)
-  (when (cdr (collect/resolve-targets targets))
-    (user-error "Select one project to detach a location"))
-  (let* ((container (or (car (collect/resolve-targets targets)) (project/context/resolve)))
+  (let* ((roots (collect/resolve-targets targets))
+         (container (if (cdr roots)
+                        (user-error "Select one project to detach a location")
+                      (or (car roots) (project/context/resolve))))
          (paths (project/resolve-paths container))
          (locations (project/locations container))
          (location (if (cdr locations)
@@ -1705,24 +1699,23 @@ of a freshly prepared repository without choosing a worktree."
                      (car locations))))
     (unless location
       (user-error "No saved locations for %s" container))
-    (when (yes-or-no-p (format "Detach %s from %s/%s? " (nth 2 location) (car paths) (cadr paths)))
-      (let ((database (project/location/database)))
-        (unwind-protect
-            (unless (= 1 (sqlite-execute database
-                                         "DELETE FROM locations
-                                          WHERE scope = ? AND name = ? AND machine = ?
-                                            AND kind = ? AND path = ?"
-                                         (append (seq-take paths 2) location)))
-              (user-error "Location changed while selecting %s" (car location)))
-          (sqlite-close database)))
-      (dolist (frame (frame-list))
-        (let ((tabs (tab-bar-tabs frame)))
-          (dolist (tab tabs)
-            (when (and (equal (alist-get 'my/project-container (cdr tab)) (nth 2 paths))
-                       (equal (alist-get 'project/location (cdr tab)) location))
-              (dolist (property '(my/project-container worktree/current project/location))
-                (setcdr tab (assq-delete-all property (cdr tab))))))
-          (tab-bar-tabs-set tabs frame))))))
+    (let ((database (project/location/database)))
+      (unwind-protect
+          (unless (= 1 (sqlite-execute database
+                                       "DELETE FROM locations
+                                        WHERE scope = ? AND name = ? AND machine = ?
+                                          AND kind = ? AND path = ?"
+                                       (append (seq-take paths 2) location)))
+            (user-error "Location changed while selecting %s" (car location)))
+        (sqlite-close database)))
+    (dolist (frame (frame-list))
+      (let ((tabs (tab-bar-tabs frame)))
+        (dolist (tab tabs)
+          (when (and (equal (alist-get 'my/project-container (cdr tab)) (nth 2 paths))
+                     (equal (alist-get 'project/location (cdr tab)) location))
+            (dolist (property '(my/project-container worktree/current project/location))
+              (setcdr tab (assq-delete-all property (cdr tab))))))
+        (tab-bar-tabs-set tabs frame)))))
 
 (defvar-keymap project/open-actions-map
   "o" #'project/open-in-tabs
@@ -1735,18 +1728,15 @@ of a freshly prepared repository without choosing a worktree."
 (defun project/notes/initialize ()
   "Create missing notes and overview for a selected managed project."
   (interactive)
-  (let* ((container (project/code/require-container
-                     (picker/read-target 'my/project "Initialize project notes: "
-                                         (project/active-candidates))))
-         (notes (project/notes/scaffold container t)))
-    (when (yes-or-no-p (format "Initialize notes at %s for %s? " notes container))
-      (project/code/require-container container)
-      (project/notes/scaffold container))))
+  (let ((container (project/code/require-container
+                    (picker/read-target 'my/project "Initialize project notes: "
+                                        (project/active-candidates)))))
+    (project/notes/scaffold container)))
 
 (defun project/remember (&optional targets)
   "Remember explicitly selected existing project containers."
   (interactive)
-  (let* ((known (mapcar (lambda (root) (nth 2 (project/resolve-paths root))) (project/index/managed-roots)))
+  (let* ((known (project/index/managed-roots t))
          (targets
           (or (collect/resolve-targets targets)
               (let* ((scope (project/read-scope))
@@ -1763,7 +1753,7 @@ of a freshly prepared repository without choosing a worktree."
                            for notes = (project/notes/require-directory root)
                            unless (and (file-directory-p (expand-file-name "notes" notes))
                                        (file-regular-p (expand-file-name "project.org" notes)))
-                           collect (cons root notes)))
+                           collect root))
          scaffold completed)
     (when (seq-intersection code known #'equal)
       (user-error "A selected container is already remembered"))
@@ -1772,28 +1762,23 @@ of a freshly prepared repository without choosing a worktree."
                                            '("Remember only" "Create missing notes") nil t)
                             "Create missing notes")))
     (when scaffold
-      (dolist (entry missing) (project/notes/scaffold (car entry) t)))
-    (when (yes-or-no-p
-           (concat "Remember these projects?\n" (mapconcat #'identity code "\n")
-                   (when scaffold
-                     (concat "\nCreate missing notes at:\n" (mapconcat #'cdr missing "\n")))
-                   "\n"))
-      (while code
-        (let ((root (pop code)))
-          (condition-case err
-              (progn
-                (project/code/require-container root)
-                (when (and scaffold (assoc root missing))
-                  (project/notes/scaffold root))
-                (project/index/remember-root root)
-                (unless (seq-some (lambda (entry) (equal root (nth 2 (project/resolve-paths entry))))
-                                  (project/index/managed-roots))
-                  (user-error "Stock project.el did not remember %s" root))
-                (push root completed))
-            ((error quit)
-             (user-error "Remember failed for %s: %s. Completed: %S. Unattempted: %S. The runtime list may have changed"
-                         root (error-message-string err) (nreverse completed) code)))))
-      (message "Remembered %d projects" (length completed)))))
+      (dolist (root missing) (project/notes/scaffold root t)))
+    (while code
+      (let ((root (pop code))
+            (project-prune-zombie-projects nil))
+        (condition-case err
+            (progn
+              (when missing (project/code/require-container root))
+              (when (and scaffold (member root missing))
+                (project/notes/scaffold root))
+              (project-remember-project (cons 'my/project root))
+              (unless (member (abbreviate-file-name root) (project/index/remembered-roots))
+                (user-error "Stock project.el did not remember %s" root))
+              (push root completed))
+          ((error quit)
+           (user-error "Remember failed for %s: %s. Completed: %S. Unattempted: %S. The runtime list may have changed"
+                       root (error-message-string err) (nreverse completed) code)))))
+    (message "Remembered %d projects" (length completed))))
 
 (defun project/forget (&optional targets)
   "Forget selected exact stock project entries and retain their files."
@@ -1808,20 +1793,16 @@ of a freshly prepared repository without choosing a worktree."
          completed)
     (unless (seq-every-p (lambda (root) (member root known)) remaining)
       (user-error "A selected root is no longer remembered"))
-    (when (yes-or-no-p (concat "Forget these entries and keep their files?\n"
-                               (mapconcat #'identity remaining "\n") "\n"))
-      (while remaining
-        (let ((root (pop remaining)))
-          (condition-case err
-              (progn
-                (unless (member root (project/index/remembered-roots))
-                  (user-error "Root is no longer remembered: %s" root))
-                (project/index/forget-root root)
-                (push root completed))
-            ((error quit)
-             (user-error "Forget failed for %s: %s. Completed: %S. Unattempted: %S. The runtime list may have changed"
-                         root (error-message-string err) (nreverse completed) remaining)))))
-      (message "Forgot %d project entries" (length completed)))))
+    (while remaining
+      (let ((root (pop remaining)))
+        (condition-case err
+            (progn
+              (project/index/forget-root root)
+              (push root completed))
+          ((error quit)
+           (user-error "Forget failed for %s: %s. Completed: %S. Unattempted: %S. The runtime list may have changed"
+                       root (error-message-string err) (nreverse completed) remaining)))))
+    (message "Forgot %d project entries" (length completed))))
 
 (defun worktree/read-start-commit (directory git-options)
   "Read a commit, branch, or tag for DIRECTORY with GIT-OPTIONS."
@@ -2004,7 +1985,8 @@ of a freshly prepared repository without choosing a worktree."
                                 (when visible
                                   (select-window origin)
                                   (if target
-                                      (worktree/show container target)
+                                      (worktree/show container
+                                                     (worktree/check target (expand-file-name ".bare" container)))
                                     (project/open-overview container)))
                                 nil)
                                ("prepare-failed" (user-error "Git repository setup failed"))
@@ -2112,9 +2094,7 @@ of a freshly prepared repository without choosing a worktree."
                                       (assoc key project/setup/pending))))))
          bash url arguments)
     (unless preparing
-      (unless (yes-or-no-p (format "Prepare the bare Git repository at %s? " path))
-        (user-error "Project setup canceled"))
-      (setq url (read-string "Git URL (leave blank for an empty repository): "
+      (setq url (read-string (format "Git URL for %s (leave blank for an empty repository): " path)
                              (project/local-origin container)))
       (unless (eq 'missing (project/probe-location path))
         (user-error "Repository appeared at %s. Use SPC p o to open it" path))
@@ -2148,8 +2128,6 @@ of a freshly prepared repository without choosing a worktree."
       (setf (alist-get key term/zmx/directory-targets nil nil #'equal)
             (plist-put entry :buffer terminal))
       (when (and bash running)
-        (unless (yes-or-no-p "Is the project shell at an empty prompt for Git setup? ")
-          (user-error "Project setup paused"))
         (setq arguments (term/zmx/project-setup-command (file-local-name bash) path url nil))
         (project/setup/write-status path "pending")
         (project/setup/send terminal arguments (file-local-name path)))
@@ -2180,7 +2158,7 @@ of a freshly prepared repository without choosing a worktree."
                (directory (expand-file-name ".project-setup" container))
                (origin (selected-window))
                (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
-               arguments)
+               created arguments)
           (when (and (not status)
                      (file-directory-p container)
                      (ignore-error user-error (project/code/require-container container)))
@@ -2203,6 +2181,7 @@ of a freshly prepared repository without choosing a worktree."
             (make-directory code-root t)
             (make-directory container)
             (with-file-modes #o700 (make-directory directory))
+            (setq created t)
             (setq status "pending"))
           (when (and status (or (not (file-directory-p directory)) (file-symlink-p directory)))
             (user-error "Expected an ordinary setup directory at %s" directory))
@@ -2216,7 +2195,8 @@ of a freshly prepared repository without choosing a worktree."
           (cond
            ((and (member status '("pending" "prepare-failed" "preparing"))
                  (not (and running (equal status "preparing"))))
-            (if (ignore-error user-error (project/code/require-container container))
+            (if (and (not created)
+                     (ignore-error user-error (project/code/require-container container)))
                 (project/setup/write-status container "prepared")
               (let ((url (read-string "Git URL (leave blank for an empty repository): ")))
                 (setq arguments (term/zmx/project-setup-command
@@ -2238,8 +2218,6 @@ of a freshly prepared repository without choosing a worktree."
               (setf (alist-get container term/zmx/directory-targets nil nil #'equal)
                     (plist-put entry :buffer terminal))
               (when (and arguments running)
-                (unless (yes-or-no-p "Is the project shell at an empty prompt for Git setup? ")
-                  (user-error "Project setup paused"))
                 (project/setup/send terminal arguments))
               (if (and status (not (equal status "complete")))
                   (project/setup/watch container entry terminal origin view tab)
@@ -2261,6 +2239,7 @@ of a freshly prepared repository without choosing a worktree."
 (defvar term-sessions-zmx-program)
 (defvar term-sessions-zmx-enrich-process-info)
 (declare-function term-sessions--zmx-list-sessions "term-sessions-zmx")
+(declare-function term-sessions--zmx-process-cwd "term-sessions-zmx")
 
 (defun project/path/within-p (path directory)
   "Return non-nil if PATH is DIRECTORY or below it on the same machine."
@@ -2308,10 +2287,13 @@ of a freshly prepared repository without choosing a worktree."
   (when (require 'term-sessions-zmx nil t)
     (dolist (remote (delete-dups (mapcar #'file-remote-p (delq nil (copy-sequence directories)))))
       (let ((default-directory (if remote (concat remote "/") temporary-file-directory))
-            (term-sessions-zmx-enrich-process-info t))
+            (term-sessions-zmx-enrich-process-info nil))
         (when (executable-find term-sessions-zmx-program t)
           (dolist (session (term-sessions--zmx-list-sessions))
-            (dolist (path (list (plist-get session :cwd) (plist-get session :start_dir)))
+            (dolist (path (list (or (when-let* ((pid (plist-get session :pid)))
+                                     (term-sessions--zmx-process-cwd pid))
+                                   (plist-get session :cwd))
+                                (plist-get session :start_dir)))
               (when path
                 (let ((absolute (concat remote path)))
                   (when (cl-some (lambda (root) (project/path/within-p absolute root)) directories)
@@ -2514,11 +2496,10 @@ If DESTINATION and a tab's prior context are absent, clear its context."
   "Verify tracked and untracked content before deleting TREE."
   (let* ((status '("-c" "core.fsmonitor=false" "status" "--porcelain=v1" "-z"
                    "--untracked-files=all" "--ignored" "--ignore-submodules=none"))
-         (entries (split-string (project/git/run tree "ls-files" "-v" "-z") "\0" t))
          flagged)
     (unless (string-empty-p (apply #'project/git/run tree status))
       (user-error "Commit changes and move untracked or ignored files out of %s first" tree))
-    (dolist (entry entries)
+    (dolist (entry (split-string (project/git/run tree "ls-files" "-v" "-z") "\0" t))
       (let* ((tag (aref entry 0))
              (path (substring entry 2))
              (file (expand-file-name (concat "./" path) tree)))
@@ -3086,9 +3067,8 @@ With CURRENT, prefer the checkout at point or the current tab checkout."
       (user-error "Worktree is no longer registered in %s: %s" code tree))
     (when destination
       (unless (and (equal (file-remote-p destination) (file-remote-p code))
-                   (project/path/under-truename-p destination code)
-                   (not (file-equal-p destination code))
                    (not (project/path/entry-exists-p destination))
+                   (project/path/under-truename-p destination code)
                    (not (project/path/under-truename-p destination repository))
                    (not (seq-some (lambda (registered)
                                     (project/path/under-truename-p destination registered))
@@ -3104,6 +3084,8 @@ With CURRENT, prefer the checkout at point or the current tab checkout."
     (pcase-dolist (`(,container ,tree ,location) rows)
       (worktree/require-registered (or (nth 2 location) container) tree))
     (pcase-dolist (`(,container ,tree ,location) rows)
+      (when (cdr rows)
+        (worktree/check tree (expand-file-name ".bare" (or (nth 2 location) container))))
       (worktree/show container tree t location))))
 
 (defun worktree/fetch-branches (container location directory git-options remotes continuation)
@@ -3116,12 +3098,13 @@ When CONTINUATION returns a worktree path, change the shell to that path."
          (open-request (tab/current-property 'project/open-request))
          (entry (term/zmx/project-shell-entry container location
                                                (and (equal (cadr location) "checkout") directory)))
-         (terminal
-          (let ((display-buffer-overriding-action window/right-split-action))
-            (term-sessions-open-with-frontend (plist-put entry :cwd (file-local-name directory))
-                                              nil 'ghostel remotes)
-            (current-buffer)))
-         (process (get-buffer-process terminal))
+         (default-directory directory)
+         (name (plist-get entry :name))
+         (running (term-sessions--active-p name))
+         (scratch (when remotes (make-nearby-temp-file "project-fetch-" t)))
+         (script (when scratch (expand-file-name "fetch" scratch)))
+         (status-file (when scratch (expand-file-name "status" scratch)))
+         terminal process timer started
          (finish
           (lambda ()
             (let ((target (with-selected-window origin (funcall continuation))))
@@ -3130,47 +3113,51 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                 (project/setup/send terminal (list "cd" "--" (file-local-name target)))
                 (with-current-buffer terminal
                   (setq default-directory target)))))))
-    (unless (and (process-live-p process)
-                 (with-current-buffer terminal (derived-mode-p 'ghostel-mode)))
-      (user-error "Could not open the project's Ghostel shell"))
-    (unless (yes-or-no-p (if remotes
-                            "Is the project shell at an empty prompt for Git fetch? "
-                          "Is the project shell at an empty prompt for changing directory? "))
-      (user-error "Worktree creation canceled"))
-    (unless (let ((default-directory directory))
-              (term-sessions--active-p (plist-get entry :name)))
-      (user-error "The project shell is unavailable at %s" directory))
-    (if (not remotes)
-        (funcall finish)
-      (let* ((default-directory directory)
-             (scratch (make-nearby-temp-file "project-fetch-" t))
-             (script (expand-file-name "fetch" scratch))
-             (status-file (expand-file-name "status" scratch))
-             (deadline (+ (float-time) 60))
-             timer started)
-        (unwind-protect
-            (progn
-              (with-temp-file script
-                (insert "trap ':' INT\n"
-                        "printf 'running\\n' > \"${0%/*}/status\" || exit\n"
-                        "set -x\n")
-                (dolist (remote remotes)
-                  (insert (mapconcat
-                           (lambda (argument)
-                             (concat "'" (string-replace "'" "'\"'\"'" argument) "'"))
-                           (append (list "git" "-C" (file-local-name directory)) git-options
-                                   (list "fetch" "--prune" "--refmap=" "--no-tags" "--no-prune-tags"
-                                         "--no-write-fetch-head" "--" remote
-                                         (format "+refs/heads/*:refs/remotes/%s/*" remote)))
-                           " ")
-                          " &&\n"))
-                (insert ":\nstatus=$?\nset +x\n"
-                        "printf '%s\\n' \"$status\" > \"${0%/*}/done\""
-                        " && mv -f \"${0%/*}/done\" \"${0%/*}/status\"\n"))
-              (with-current-buffer terminal
-                (term/ghostel/resume-input))
-              (term-sessions-send-command (plist-get entry :name)
-                                          (concat "/bin/sh " (shell-quote-argument (file-local-name script) t)))
+    (unwind-protect
+        (progn
+          (when remotes
+            (with-temp-file script
+              (insert "trap ':' INT\n"
+                      "printf 'running\\n' > \"${0%/*}/status\" || exit\n"
+                      "set -x\n")
+              (dolist (remote remotes)
+                (insert (mapconcat
+                         (lambda (argument)
+                           (concat "'" (string-replace "'" "'\"'\"'" argument) "'"))
+                         (append (list "git" "-C" (file-local-name directory)) git-options
+                                 (list "fetch" "--prune" "--refmap=" "--no-tags" "--no-prune-tags"
+                                       "--no-write-fetch-head" "--" remote
+                                       (format "+refs/heads/*:refs/remotes/%s/*" remote)))
+                         " ")
+                        " &&\n"))
+              (insert ":\nstatus=$?\nset +x\n"
+                      "printf '%s\\n' \"$status\" > \"${0%/*}/done\""
+                      " && mv -f \"${0%/*}/done\" \"${0%/*}/status\"\n")))
+          (let ((display-buffer-overriding-action window/right-split-action)
+                (startup (when (and remotes (not running))
+                           (combine-and-quote-strings
+                            (list "/bin/sh" "-c"
+                                  (concat (when (file-remote-p directory)
+                                            (concat (term-sessions--login-shell-setup-command) "; "))
+                                          "/bin/sh \"$1\"; exec \"${SHELL:-/bin/sh}\" -l")
+                                  "sh" (file-local-name script))))))
+            (term-sessions-open-with-frontend (plist-put entry :cwd (file-local-name directory))
+                                              startup 'ghostel remotes)
+            (setq terminal (current-buffer)
+                  process (get-buffer-process terminal)))
+          (unless (and (process-live-p process)
+                       (with-current-buffer terminal (derived-mode-p 'ghostel-mode)))
+            (user-error "Could not open the project's Ghostel shell"))
+          (when (or running (not remotes))
+            (unless (term-sessions--active-p name)
+              (user-error "The project shell is unavailable at %s" directory)))
+          (if (not remotes)
+              (funcall finish)
+            (when running
+              (with-current-buffer terminal (term/ghostel/resume-input))
+              (term-sessions-send-command name
+                                          (concat "/bin/sh " (shell-quote-argument (file-local-name script) t))))
+            (let ((deadline (+ (float-time) 60)))
               (setq timer
                     (run-at-time
                      1 1
@@ -3205,9 +3192,9 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                            ((error quit)
                             (cancel-timer timer)
                             (ignore-errors (delete-directory scratch t))
-                            (message "%s" (error-message-string error-data)))))))))
-          (unless timer
-            (delete-directory scratch t)))))))
+                            (message "%s" (error-message-string error-data)))))))))))
+      (when (and scratch (not timer))
+        (delete-directory scratch t)))))
 
 (defun worktree/create ()
   "Create a worktree on a new branch or check out an existing initial branch."
@@ -3223,7 +3210,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                     (let ((repository (expand-file-name ".bare" directory)))
                       (not (seq-some (lambda (tree)
                                        (ignore-error user-error (worktree/check tree repository)))
-                                     (worktree/project/registered-paths directory))))))
+                                     (worktree/git/registered-paths directory "--git-dir=.bare"))))))
          (new-branch (unless initial (read-string "New branch: ")))
          (parent (if checkout (file-name-directory (directory-file-name checkout)) directory)))
     (let* ((remotes (split-string (apply #'project/git/run directory (append git-options '("remote"))) "\n" t))
@@ -3277,8 +3264,6 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                                          (append git-options '("for-each-ref" "--count=1")))))
                  (when (or checkout (worktree/project/registered-paths directory))
                    (user-error "Make an initial commit in an existing worktree first"))
-                 (unless (y-or-n-p "Create an initial orphan worktree? ")
-                   (user-error "Worktree creation canceled"))
                  (apply #'project/git/run directory
                         (append args (list "--orphan" "-b" branch "--" destination))))
                 (t
@@ -3289,7 +3274,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                    (progn
                      (switch-to-buffer (dired-noselect target))
                      (project/context/set container target location))
-                 (worktree/show container target t location))
+                 (worktree/show container (worktree/check target (expand-file-name ".bare" directory))
+                                t location))
                (and initial target)))))
       (if (or remotes
               (and initial
@@ -3311,10 +3297,13 @@ When CONTINUATION returns a worktree path, change the shell to that path."
         (project/path/check-no-attached-checkouts tree)
         (let ((destination
                (when move
-                 (file-name-as-directory
-                  (expand-file-name (read-directory-name (format "Move %s to: " tree) directory)
-                                    directory)))))
-          (worktree/require-registered directory tree destination)
+                 (let* ((prompt (format "Move %s to: " tree))
+                        (path (if (file-remote-p directory)
+                                  (completion/call-with-native #'read-directory-name prompt directory)
+                                (read-directory-name prompt directory))))
+                   (file-name-as-directory (expand-file-name path directory))))))
+          (when move
+            (worktree/require-registered directory tree destination))
           (when (and destination
                      (cl-some (lambda (plan)
                                 (or (project/path/within-p destination (nth 2 plan))
@@ -3478,15 +3467,23 @@ When CONTINUATION returns a worktree path, change the shell to that path."
       (user-error "Invalid project note directory: %s" directory))
     directory))
 
-(defun note/require-project (file archived)
-  "Validate note FILE against its active or archived notes directory."
+(defun note/require-location (file archived)
+  "Return FILE's validated (CONTAINER DIRECTORY) in the requested notes store.
+Use `either' for ARCHIVED to allow a note in either store."
   (let* ((container (car (project/resolve-location file)))
-         (directory (and container (note/resolve-directory container archived))))
+         (directory
+          (when container
+            (if (eq archived 'either)
+                (let ((archive (note/resolve-directory container t)))
+                  (if (project/path/under-truename-p file archive)
+                      archive
+                    (note/resolve-directory container nil)))
+              (note/resolve-directory container archived)))))
     (unless (and directory (project/path/under-truename-p file directory)
                  (string-suffix-p ".org" file)
                  (file-regular-p file) (not (file-symlink-p file)))
       (user-error "Unavailable project note: %s" file))
-    container))
+    (list container directory)))
 
 (defun note/candidates (container archived)
   "Return the Org note paths for CONTAINER, labeled relative to their store."
@@ -3538,14 +3535,11 @@ When CONTINUATION returns a worktree path, change the shell to that path."
 (defun note/open (targets &optional archived)
   "Visit selected notes in the current tab."
   (interactive (list (list (picker/note/read nil))))
-  (let ((origin (current-buffer))
-        (files (collect/resolve-targets targets)))
-    (when (or (not (or (cdr files) (collect/explicitly-marked-p targets)))
-              (org/selection/confirm (format "Visit %d selected notes? " (length files)) files))
-      (dolist (file files)
-        (let ((container (note/require-project file archived)))
-          (find-file file)
-          (project/context/update-after-org-visit container origin))))))
+  (let ((origin (current-buffer)))
+    (dolist (file (collect/resolve-targets targets))
+      (let ((container (car (note/require-location file archived))))
+        (find-file file)
+        (project/context/update-after-org-visit container origin)))))
 
 (defun note/archive/open (targets)
   (interactive (list (list (picker/note/read t))))
@@ -3578,19 +3572,20 @@ When CONTINUATION returns a worktree path, change the shell to that path."
          (archived (eq operation 'restore))
          plans destinations)
     (dolist (file files)
-      (let* ((container (note/require-project file archived))
-             (source (note/resolve-directory container archived))
-             (buffer (find-buffer-visiting file))
-             (directory (unless (eq operation 'delete)
-                          (note/resolve-directory container (eq operation 'archive))))
-             (destination
-              (pcase operation
-                ('rename (note/read-path directory (file-relative-name file source)))
-                ((or 'restore 'archive)
-                 (note/require-unused-path
-                  (expand-file-name (concat "./" (file-relative-name file source)) directory) directory))))
-             (title (when (eq operation 'rename)
-                      (string-trim (read-string "Note title: " (file-name-base destination))))))
+      (pcase-let* ((`(,container ,source) (note/require-location file archived))
+                   (buffer (find-buffer-visiting file))
+                   (directory (pcase operation
+                                ('rename source)
+                                ('archive (note/resolve-directory container t))
+                                ('restore (note/resolve-directory container nil))))
+                   (destination
+                    (pcase operation
+                      ('rename (note/read-path directory (file-relative-name file source)))
+                      ((or 'restore 'archive)
+                       (note/require-unused-path
+                        (expand-file-name (concat "./" (file-relative-name file source)) directory) directory))))
+                   (title (when (eq operation 'rename)
+                            (string-trim (read-string "Note title: " (file-name-base destination))))))
         (when (and (eq operation 'delete) buffer (buffer-modified-p buffer))
           (user-error "Save the modified note before deleting it: %s" file))
         (when title
@@ -3621,8 +3616,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
         (while plans
           (pcase-let ((`(,file ,destination ,title) (pop plans)))
             (condition-case err
-                (let ((buffer (find-buffer-visiting file))
-                      (container (note/require-project file archived)))
+                (pcase-let* ((buffer (find-buffer-visiting file))
+                             (`(,container ,source) (note/require-location file archived)))
                   (when (and title buffer)
                     (with-current-buffer buffer (barf-if-buffer-read-only)))
                   (if (eq operation 'delete)
@@ -3633,7 +3628,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                         (when buffer (kill-buffer buffer)))
                     (project/operation/check-visited-version buffer)
                     (note/require-unused-path
-                     destination (note/resolve-directory container (eq operation 'archive)))
+                     destination (if (eq operation 'rename) source
+                                   (note/resolve-directory container (eq operation 'archive))))
                     (make-directory (file-name-directory destination) t)
                     (rename-file file destination)
                     (when buffer
@@ -3694,20 +3690,16 @@ When CONTINUATION returns a worktree path, change the shell to that path."
       for file in (or (collect/resolve-targets targets)
                       (list (or (and buffer-file-name
                                      (or (ignore-error user-error
-                                           (note/require-project buffer-file-name nil))
+                                           (note/require-location buffer-file-name nil))
                                          (ignore-error user-error
-                                           (note/require-project buffer-file-name t)))
+                                           (note/require-location buffer-file-name t)))
                                      buffer-file-name)
                                 (picker/note/read nil))))
-      for container = (car (project/resolve-location file))
-      for archived = (and container
-                          (project/path/under-truename-p file (note/resolve-directory container t)))
+      for (_ directory) = (note/require-location file 'either)
       for value =
-      (progn
-        (note/require-project file archived)
         (pcase field
           ((or 'nil "Path") file)
-          ("Relative path" (file-relative-name file (note/resolve-directory container archived)))
+          ("Relative path" (file-relative-name file directory))
           ((or "Title" "Org ID")
            (let ((visiting (find-buffer-visiting file)))
              (with-temp-buffer
@@ -3731,7 +3723,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                           (throw 'title title)))))
                    ("Org ID"
                     (when (org-before-first-heading-p)
-                      (org-entry-get (point) "ID"))))))))))
+                      (org-entry-get (point) "ID")))))))))
       unless (and value (not (string-empty-p value)))
       do (user-error "Note field %s is unavailable for %s" field file)
       collect value))))
@@ -3757,7 +3749,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                           (minibuffer-with-setup-hook (lambda () (setq-local default-directory base))
                             (completion/call-with-native #'consult-ripgrep paths)))))
                 (file (buffer-file-name))
-                (container (note/require-project file nil)))
+                (container (car (note/require-location file nil))))
       (project/context/update-after-org-visit container origin))))
 
 (defun note/search ()
@@ -3814,7 +3806,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
           (insert "* " name (if archived " :ARCHIVE:" "") "\n"))
         position))))
 
-(defun task/at-heading-p (archived)
+(defun task/at-heading-p (archived &optional section)
   "Whether point is at a TODO heading in the requested project task section."
   (and (org-at-heading-p) (org-get-todo-state)
        (eq (not (null (org-in-archived-heading-p))) (not (null archived)))
@@ -3822,7 +3814,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
          (and (org-up-heading-safe)
               (progn
                 (while (org-up-heading-safe))
-                (equal (point) (task/section-position archived)))))))
+                (equal (point) (or section (task/section-position archived))))))))
 
 (defun task/marker-at-point (archived)
   "Return a marker for a matching task at point, anchored inside its stars."
@@ -3845,8 +3837,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
         (user-error "Task is no longer available at the selected heading"))
       container)))
 
-(defun task/format-label (marker container)
-  (pcase-let ((`(,scope ,name . ,_) (project/resolve-paths container)))
+(defun task/format-label (marker paths)
+  (pcase-let ((`(,scope ,name . ,_) paths))
     (org-with-point-at marker
       (beginning-of-line)
       (format "%s/%s %s:%d [%s] %s"
@@ -3856,6 +3848,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
 (defun task/candidates (container archived)
   "Return task rows for CONTAINER with their source character ticks."
   (let ((file (project/overview/resolve-file container))
+        (paths (project/resolve-paths container))
         candidates)
     (when (file-regular-p file)
       (with-current-buffer (find-file-noselect file)
@@ -3865,9 +3858,10 @@ When CONTINUATION returns a worktree path, change the shell to that path."
            (let ((end (save-excursion (org-end-of-subtree t t)))
                  (tick (buffer-chars-modified-tick)))
              (while (progn (outline-next-heading) (< (point) end))
-               (when-let* ((marker (task/marker-at-point archived)))
-                 (push (cons (task/format-label marker container) (cons marker tick))
-                       candidates))))))))
+               (when (task/at-heading-p archived section)
+                 (let ((marker (copy-marker (1+ (point)))))
+                   (push (cons (task/format-label marker paths) (cons marker tick))
+                         candidates)))))))))
     (nreverse candidates)))
 
 (defun task/snapshot-marker (target)
@@ -3898,23 +3892,15 @@ When CONTINUATION returns a worktree path, change the shell to that path."
   "Visit selected task headings, leaving the last task displayed."
   (interactive (list (list (picker/task/read nil))))
   (let* ((origin (current-buffer))
-         (snapshots (collect/resolve-targets targets))
-         (markers (mapcar #'task/snapshot-marker snapshots)))
-    (when (or (not (or (cdr markers) (collect/explicitly-marked-p targets)))
-              (org/selection/confirm
-               (format "Visit %d selected tasks? " (length markers))
-               (mapcar (lambda (marker)
-                         (task/format-label marker (task/require-project marker archived)))
-                       markers)))
-      (mapc #'task/snapshot-marker snapshots)
-      (dolist (marker markers)
-        (let ((container (task/require-project marker archived)))
-          (switch-to-buffer (marker-buffer marker))
-          (widen)
-          (goto-char marker)
-          (beginning-of-line)
-          (org-fold-show-context 'org-goto)
-          (project/context/update-after-org-visit container origin))))))
+         (markers (mapcar #'task/snapshot-marker (collect/resolve-targets targets))))
+    (dolist (marker markers)
+      (let ((container (task/require-project marker archived)))
+        (switch-to-buffer (marker-buffer marker))
+        (widen)
+        (goto-char marker)
+        (beginning-of-line)
+        (org-fold-show-context 'org-goto)
+        (project/context/update-after-org-visit container origin)))))
 
 (defun task/archive/open (targets)
   (interactive (list (list (picker/task/read t))))
@@ -3949,7 +3935,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
          plans state)
     (dolist (marker markers)
       (let* ((container (task/require-project marker archived))
-             (label (task/format-label marker container))
+             (label (task/format-label marker (project/resolve-paths container)))
              (end (org-with-point-at marker
                     (barf-if-buffer-read-only)
                     (beginning-of-line)
@@ -4231,23 +4217,14 @@ When CONTINUATION returns a worktree path, change the shell to that path."
 (defvar completion/which-key-configured nil
   "Whether dynamic Which Key descriptions have been registered.")
 
-(defvar completion/ivy/minibuffer-map-configured nil
-  "Whether profile-owned Ivy minibuffer bindings have been installed.")
-
 (defconst completion/ivy/occur-display-buffer-rule
   '("\\`\\*ivy-occur\\(?: .+\\)?\\*\\(?:<[0-9]+>\\)?\\'"
     (display-buffer-same-window display-buffer-reuse-window))
   "Display Ivy Occur results in the window that launched the reader.")
 
-(defun completion/ivy/configure-minibuffer-map ()
-  "Install the profile-owned Ivy minibuffer bindings once."
-  (unless completion/ivy/minibuffer-map-configured
-    (keymap-set ivy-minibuffer-map "C-q" #'completion/collect)
-    (setq completion/ivy/minibuffer-map-configured t)))
-
 (defun completion/ivy/configure ()
   "Apply the profile-owned Ivy settings."
-  (completion/ivy/configure-minibuffer-map)
+  (keymap-set ivy-minibuffer-map "C-q" #'completion/collect)
   (setq ivy-height 14)
   (add-to-list 'display-buffer-alist completion/ivy/occur-display-buffer-rule))
 
@@ -4290,9 +4267,6 @@ while a minibuffer, completion-in-region session, or Transient is active."
                 (progn
                   (require 'ivy)
                   (setq ivy-do-completion-in-region nil)
-                  (unless (eq completion-in-region-function
-                              completion/native/completion-in-region-function)
-                    (error "Ivy activation would replace native completion-in-region"))
                   (ivy-mode 1)
                   (unless (and (eq completing-read-function
                                    #'ivy-completing-read)
@@ -6905,7 +6879,7 @@ SOURCE is the single buffer for integer positions, or nil for swiper-all."
 
 (defun search/rg/session/preview-match (session candidate)
   "Preview typed CANDIDATE in SESSION's source window."
-  (when (and candidate (window-live-p (search/rg/session/origin-window session)))
+  (when (window-live-p (search/rg/session/origin-window session))
     (with-selected-window (search/rg/session/origin-window session)
       (find-file (search/rg/candidate/file candidate))
       (goto-char (point-min))
@@ -7039,17 +7013,14 @@ SOURCE is the single buffer for integer positions, or nil for swiper-all."
 
   0)
 
-(defun search/rg/session/visit-selection (session display)
-  "Visit typed metadata on accepted Ivy DISPLAY."
-  (let ((candidate (get-text-property 0 'search/rg/candidate display)))
-    (unless candidate
-      (user-error "No ripgrep match is selected"))
-    (find-file (search/rg/candidate/file candidate))
-    (project/context/resolve t)
-    (goto-char (point-min))
-    (forward-line (1- (search/rg/candidate/line candidate)))
-    (move-to-column (1- (search/rg/candidate/column candidate)))
-    (setf (search/rg/session/visited session) t)))
+(defun search/rg/session/visit-selection (session candidate)
+  "Visit SESSION's accepted typed CANDIDATE."
+  (find-file (search/rg/candidate/file candidate))
+  (project/context/resolve t)
+  (goto-char (point-min))
+  (forward-line (1- (search/rg/candidate/line candidate)))
+  (move-to-column (1- (search/rg/candidate/column candidate)))
+  (setf (search/rg/session/visited session) t))
 
 (defun search/rg/session/preview-or-visit-selection (session display)
   "Preview DISPLAY until Ivy exits, then visit it after origin restoration."
@@ -7057,7 +7028,7 @@ SOURCE is the single buffer for integer positions, or nil for swiper-all."
     (unless candidate
       (user-error "No ripgrep match is selected"))
     (if (eq ivy-exit 'done)
-        (search/rg/session/visit-selection session display)
+        (search/rg/session/visit-selection session candidate)
       (search/rg/session/preview-match session candidate))))
 
 (defun search/rg/session/show-grep-snapshot (session)
@@ -7136,11 +7107,8 @@ SOURCE is the single buffer for integer positions, or nil for swiper-all."
           (unless (or (search/rg/session/visited session)
                       (search/rg/session/export-buffer session))
             (search/rg/session/restore-origin session)
-            (when (search/rg/session/preview-candidate session)
-              (search/rg/session/visit-selection
-               session
-               (search/rg/candidate/format-for-ivy
-                (search/rg/session/preview-candidate session) root)))))
+            (when-let* ((candidate (search/rg/session/preview-candidate session)))
+              (search/rg/session/visit-selection session candidate))))
       (unless (or (search/rg/session/visited session)
                   (search/rg/session/export-buffer session))
         (search/rg/session/restore-origin session))
@@ -8024,15 +7992,6 @@ When UP is non-nil, swap with the preceding paragraph."
           (when (>= current-start current-end)
             (user-error "Not in an ordinary Markdown paragraph"))
           (goto-char current-start)
-          (when (or (markdown-heading-at-point)
-                    (markdown-list-item-at-point-p)
-                    (markdown-table-at-point-p)
-                    (markdown/nonparagraph-block-p)
-                    (seq-some
-                     (lambda (property)
-                       (get-text-property (line-beginning-position) property))
-                     markdown/nonparagraph-properties))
-            (user-error "Not in an ordinary Markdown paragraph"))
           (setq current-heading
                 (when (markdown-back-to-heading-over-code-block nil t)
                   (point)))
@@ -8075,16 +8034,6 @@ When UP is non-nil, swap with the preceding paragraph."
           (setq adjacent-end (line-end-position))
           (when (or (>= adjacent-start adjacent-end)
                     (and (not up) (/= adjacent-start adjacent-candidate)))
-            (user-error "Adjacent Markdown block is not a paragraph"))
-          (goto-char adjacent-start)
-          (when (or (markdown-heading-at-point)
-                    (markdown-list-item-at-point-p)
-                    (markdown-table-at-point-p)
-                    (markdown/nonparagraph-block-p)
-                    (seq-some
-                     (lambda (property)
-                       (get-text-property (line-beginning-position) property))
-                     markdown/nonparagraph-properties))
             (user-error "Adjacent Markdown block is not a paragraph"))
           (dolist (bounds (list (cons current-start current-end)
                                 (cons adjacent-start adjacent-end)))
@@ -8770,8 +8719,7 @@ contains legacy imports.  An unfinished capture must be finalized first."
 (defun note/roam/require-node (target)
   "Resolve TARGET by exact store, file, ID, and file/heading kind."
   (pcase-let ((`[,store ,file ,id ,level] target))
-    (unless (and store (not (file-remote-p file))
-                 (equal store (note/store/resolve-for-file file))
+    (unless (and store (equal store (note/store/resolve-for-file file))
                  (file-regular-p file) (not (file-symlink-p file)))
       (user-error "Node file is no longer in its original store: %s" file))
     (let ((position (org-id-find-id-in-file id file t)))
@@ -9344,7 +9292,7 @@ DIRECTORIES limits discovery to the given backend routes."
   (let ((buffer (plist-get target :buffer))
         (process (plist-get target :process)))
     (and (buffer-live-p buffer)
-         (memq buffer (ghostel-buffer-list))
+         (with-current-buffer buffer (derived-mode-p 'ghostel-mode))
          (eq process (get-buffer-process buffer))
          (process-live-p process))))
 
@@ -9656,19 +9604,20 @@ Leave a login shell when START-SHELL is non-nil."
 (defun term/zmx/history (targets)
   "Show history for the selected persistent sessions."
   (interactive (list (term/zmx/read-existing "History for zmx session: ")))
+  (require 'term-sessions-zmx)
   (dolist (entry (term/zmx/targets targets))
-    (term/zmx/require-entry entry)
     (let ((default-directory (term-sessions--entry-directory entry)))
       (term-sessions-history (term-sessions--entry-name entry)))))
 
 (defun term/zmx/send (targets &optional command)
-  "Send the same reviewed COMMAND to the selected persistent sessions."
+  "Send COMMAND to selected persistent sessions, confirming a broadcast."
   (interactive
    (list (or (collect/marked-targets 'term/zmx-session)
              (term/zmx/read-existing "Send to zmx session: "))))
   (let* ((entries (mapcar #'term/zmx/require-entry (term/zmx/targets targets)))
          (command (or command (read-string "Command: " nil 'term-sessions-command-history))))
-    (when (yes-or-no-p (format "Send %S to %d zmx session(s)? " command (length entries)))
+    (when (or (not (cdr entries))
+              (yes-or-no-p (format "Send %S to %d zmx session(s)? " command (length entries))))
       (dolist (entry entries)
         (term/zmx/require-entry entry)
         (let ((default-directory (term-sessions--entry-directory entry)))
@@ -9979,8 +9928,6 @@ a target descriptor and returns non-nil when its backing terminal is live."
             (display-buffer-overriding-action window/right-split-action))
         (term-sessions-open descriptor nil)
         (setq buffer (current-buffer))))
-    (unless (buffer-live-p buffer)
-      (user-error "Opened zmx terminal did not return a live buffer"))
     (plist-put descriptor :buffer buffer)))
 
 (defun term/zmx/toggle-for-directory ()
@@ -10061,25 +10008,18 @@ DISPLAY-ACTION defaults to `window/right-split-action'."
 COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
 `window/right-split-action'."
   (interactive
-   (let* ((directory (project/command-directory))
-          (default-directory directory)
-          (entry (picker/term/zmx/read "zmx session: "))
-          (name (plist-get entry :name))
-          (command
-           (when (and current-prefix-arg
-                      (not (plist-member entry :session)))
-             (read-string "Command for new session (optional): "))))
-     (when (string-empty-p name)
-       (user-error "zmx session name cannot be empty"))
-     (list entry
-           (unless (string-empty-p (or command "")) command)
-           window/right-split-action)))
-  (unless display-action
-    (setq display-action window/right-split-action))
+   (let ((default-directory (project/command-directory)))
+     (list (picker/term/zmx/read "zmx session: "))))
+  (when (string-empty-p (plist-get entry :name))
+    (user-error "zmx session name cannot be empty"))
+  (when (and (called-interactively-p 'any)
+             current-prefix-arg
+             (not (plist-member entry :session)))
+    (let ((input (read-string "Command for new session (optional): ")))
+      (unless (string-empty-p input)
+        (setq command input))))
   (let ((default-directory (plist-get entry :directory))
-        (display-buffer-overriding-action display-action))
-    (when (string-empty-p (plist-get entry :name))
-      (user-error "zmx session name cannot be empty"))
+        (display-buffer-overriding-action (or display-action window/right-split-action)))
     (term-sessions-open entry command)
     (let ((buffer (current-buffer)))
       (send/target/remember
@@ -10324,9 +10264,7 @@ COMMAND is passed to `term-sessions-open'.  DISPLAY-ACTION defaults to
                          (ghostel-create name window/right-split-action)))
                  (setq target (list :type 'ghostel
                                     :buffer buffer
-                                    :process (get-buffer-process buffer)))
-                 (unless (term/ghostel/target-live-p target)
-                   (user-error "Created Ghostty buffer cannot accept input")))
+                                    :process (get-buffer-process buffer))))
              (setq target (alist-get selection candidates nil nil #'string=))))))
       (_
        (user-error "Unknown text target selection")))
@@ -10572,10 +10510,6 @@ suitable interpreter.  No results are written back to the Markdown file."
       (insert "No annotations are queued.\n"))
     (goto-char (point-min))))
 
-(defun review/annotation-at-point ()
-  "Return the queued annotation rendered at point."
-  (review/require-annotation (get-text-property (point) 'my/annotation-id)))
-
 (defun review/require-annotation (id)
   "Return the current queue item with ID."
   (or (cl-find id review/annotations :key (lambda (item) (plist-get item :id)))
@@ -10595,7 +10529,8 @@ suitable interpreter.  No results are written back to the Markdown file."
 (defun review/read-annotation ()
   "Return the ID at point in the review view or select a queued annotation."
   (if (derived-mode-p 'review/mode)
-      (plist-get (review/annotation-at-point) :id)
+      (or (get-text-property (point) 'my/annotation-id)
+          (user-error "Annotation at point is unavailable"))
     (picker/read-source 'review/annotation "Annotation: " #'review/rows)))
 
 (defun review/collect ()
@@ -10686,13 +10621,12 @@ suitable interpreter.  No results are written back to the Markdown file."
 (defun review/send-marked (targets)
   "Send the marked annotations in collection order."
   (interactive (list (collect/marked-targets)))
-  (unless (or (collect/explicitly-marked-p targets)
-              (seq-every-p #'integerp (ensure-list targets)))
+  (unless (and targets
+               (or (collect/explicitly-marked-p targets)
+                   (seq-every-p #'integerp (ensure-list targets))))
     (user-error "Mark annotations first with m"))
   (let ((items (mapcar #'review/require-annotation
                        (collect/resolve-targets targets))))
-    (unless items
-      (user-error "Mark annotations first with m"))
     (review/send-items items (read-string "Overall request (optional): "))))
 
 (defun review/copy-identifier (targets &optional field)
@@ -10715,11 +10649,9 @@ suitable interpreter.  No results are written back to the Markdown file."
   (interactive)
   (let ((id (get-text-property (point) 'my/annotation-id)))
     (review/render)
-    (when (and id (cl-find id review/annotations :key (lambda (item) (plist-get item :id))))
-      (while (and (< (point) (point-max))
-                  (not (equal (get-text-property (point) 'my/annotation-id) id)))
-        (goto-char (next-single-property-change
-                    (point) 'my/annotation-id nil (point-max)))))))
+    (when-let* ((id)
+                (position (text-property-any (point-min) (point-max) 'my/annotation-id id)))
+      (goto-char position))))
 
 (defun review/send ()
   "Prompt for an overall request and explicitly send the review queue."
