@@ -2,7 +2,7 @@
 
 ## Problem and motivation
 
-Worktree creation and deletion can materialize or remove an entire checkout. The existing project commands also run full cleanliness scans synchronously. Branch selection also fetches before showing choices, even when Git already has the refs locally. [Plan 19](../done/19-emacs-simplification-and-by-entity.md)
+Worktree creation and deletion can materialize or remove an entire checkout. The existing project commands also run full cleanliness scans synchronously. Branch selection fetches before showing choices, even when Git already has the refs locally. [Plan 19](../done/19-emacs-simplification-and-by-entity.md)
 
 ## Goals and non-goals
 
@@ -22,7 +22,7 @@ Worktree creation and deletion can materialize or remove an entire checkout. The
 
 `SPC W c` opens the branch picker from stored refs on the selected machine. `C-c C-r` fetches in the project shell and returns to the picker with its input intact. When an asynchronous checkout succeeds, Emacs opens it in the invoking project view if it is still current. `Cmd+j` uses that worktree context. Git checks continue while a minibuffer prompt is open. A pending confirmation runs after the prompt exits.
 
-The audit found 29 calls to `project/git/run` in 13 definitions at `a8be26f`. The proposed code changes nine existing definitions and adds four. This comparison includes all 13 audited definitions, the direct origin lookup, the shared runner, and the control flow around the calls.
+The audit found 29 calls to `project/git/run` in 13 definitions at `a8be26f`. The code below shows the revised picker, process runner, and safety checks. The audit table records the original call sites. This comparison includes all 13 audited definitions, the direct origin lookup, the shared runner, and the control flow around the calls.
 
 ```text
 ./
@@ -31,14 +31,17 @@ The audit found 29 calls to `project/git/run` in 13 definitions at `a8be26f`. Th
             .config/
                 emacs/
                     init.el  # modified: run expensive Git operations asynchronously and refresh refs on request
+                    worktree-check.bash  # added: batch checkout safety scans on the project host
     README.md  # modified: document the revised worktree command
 ```
 
 ## Phase 1 - Worktree picker and checkout
 
-Read refs already on disk. Use the existing Ghostel fetch for an explicit refresh, then resume the same picker with its input. Use a checkout-specific completion callback for a populated add. The callback opens the verified checkout in the invoking project view. An empty orphan checkout finishes synchronously. Update the README to describe the picker and refresh key.
+Read stored refs in an asynchronous subprocess so a large ref or tag list does not run in the command loop. An explicit refresh runs Git in the existing Ghostel/zmx shell for interactive authentication and visible output. A single background process on the same host watches the atomic status file and reports once through its exit sentinel. Emacs then reopens the picker with its input. The watcher stops if the terminal detaches. The separate project setup watcher is outside this change.
 
-Validate with batch Emacs and disposable local managed and attached repositories. The picker must accept stored refs without initiating fetch, refresh must restore the same prompt and input, and successful add must be the only path that opens the target. Check those results before exercising the workflow over TRAMP.
+Populated checkout creation also runs in an asynchronous subprocess. Its callback opens the result if the invoking project view still matches. The command reports when it starts and creates a Git output buffer only on failure. An empty orphan checkout finishes synchronously. Update the README to describe the picker and refresh key.
+
+Validate in batch Emacs with disposable managed and attached repositories. Confirm that stored refs are selectable without fetching, explicit refresh restores the prompt and input, and changing the project view prevents a late checkout from taking it over. Check that successful adds create no output buffer. Exercise refresh success, failure, and terminal detach over live SSH and Ghostel before calling the workflow verified.
 
 ### `project/git/run`
 
@@ -60,66 +63,161 @@ Validate with batch Emacs and disposable local managed and attached repositories
 ```
 
 
-### `project/git/start`
+### `project/process/start`
 
 **After (new definition)**
 
 ```elisp
-(defun project/git/start (directory arguments callback &optional output-buffer)
-  "Run Git in DIRECTORY with ARGUMENTS and pass its status and output to CALLBACK.
-Retain OUTPUT-BUFFER when supplied. Otherwise capture output in a temporary buffer."
-  (let* ((default-directory (file-name-as-directory directory))
-         (buffer (or output-buffer (generate-new-buffer " *project Git*")))
-         (process
-          (condition-case err
-              (progn
-                (with-current-buffer buffer
-                  (setq default-directory (file-name-as-directory directory)))
-                (or (make-process
-                     :name "project-git"
-                     :buffer buffer
-                     :command (cons "git" arguments)
-                     :file-handler t
-                     :connection-type 'pipe
-                     :sentinel
-                     (lambda (job event)
-                       (let ((state (process-status job)))
-                         (when (memq state '(exit signal))
-                           (let ((status (if (eq state 'exit)
-                                             (process-exit-status job)
-                                           (string-trim event)))
-                                 (output (if (buffer-live-p buffer)
-                                             (with-current-buffer buffer (buffer-string))
-                                           "")))
-                             (unless output-buffer
-                               (kill-buffer buffer))
-                             (funcall callback status output))))))
-                    (user-error "Could not start Git in %s" directory)))
-            ((error quit)
-             (unless output-buffer
-               (kill-buffer buffer))
-             (signal (car err) (cdr err))))))
-    (when (process-live-p process)
-      (ignore-errors (process-send-eof process)))
-    process))
+(defun project/process/start (directory command callback &optional noquery)
+  "Run COMMAND in DIRECTORY and call CALLBACK with its status and output.
+COMMAND receives no input. Non-nil NOQUERY permits Emacs to exit while it runs."
+  (let ((buffer (generate-new-buffer " *project command*" t))
+        started result)
+    (cl-labels
+        ((finish ()
+           (let ((inhibit-quit nil))
+             (condition-case err
+                 (progn
+                   (when (buffer-live-p buffer)
+                     (kill-buffer buffer))
+                   (apply callback result))
+               ((error quit)
+                (message "%s" (error-message-string err)))))))
+      (unwind-protect
+          (let ((process
+                 (with-current-buffer buffer
+                   (setq default-directory (file-name-as-directory directory))
+                   (make-process
+                    :name "project-command"
+                    :buffer buffer
+                    :command (append (list "sh" "-c"
+                                           "exec env GIT_TERMINAL_PROMPT=0 \"$@\" < \"$0\""
+                                           (file-name-concat "/" "dev" "null"))
+                                     command)
+                    :coding 'utf-8-unix
+                    :noquery noquery
+                    :file-handler t
+                    :connection-type 'pipe
+                    :sentinel
+                    (lambda (job event)
+                      (let ((state (process-status job)))
+                        (when (memq state '(exit signal))
+                          (setq result
+                                (list (if (eq state 'exit)
+                                          (process-exit-status job)
+                                        (string-trim event))
+                                      (if (buffer-live-p buffer)
+                                          (with-current-buffer buffer (buffer-string))
+                                        "")))
+                          (when started
+                            (run-at-time 0 nil #'finish)))))))))
+            (unless process
+              (user-error "Could not start %s in %s" (car command) directory))
+            (setq started t)
+            (when result
+              (run-at-time 0 nil #'finish))
+            process)
+        (unless started
+          (kill-buffer buffer))))))
 ```
 
+
+### `project/process/when-minibuffer-free`
+
+**After (new definition)**
+
+```elisp
+(defun project/process/when-minibuffer-free (callback)
+  "Call CALLBACK once after any active minibuffer unwinds."
+  (if (active-minibuffer-window)
+      (let (after-exit)
+        (setq after-exit
+              (lambda ()
+                (remove-hook 'minibuffer-exit-hook after-exit)
+                ;; The exit hook runs before Emacs unwinds the minibuffer.
+                (run-at-time
+                 0 nil
+                 (lambda ()
+                   (condition-case err
+                       (project/process/when-minibuffer-free callback)
+                     ((error quit)
+                      (message "%s" (error-message-string err))))))))
+        (add-hook 'minibuffer-exit-hook after-exit))
+    (let ((inhibit-quit nil)
+          (use-dialog-box nil)
+          (use-dialog-box-override nil))
+      (funcall callback))))
+```
+
+### Project and worktree operation reservations
+
+**After (new definitions)**
+
+```elisp
+;;; -*- lexical-binding: t; -*-
+
+(defvar project/operation/reservations nil
+  "Canonical paths held by in-flight project and worktree operations.")
+
+(defun project/operation/reserve (paths)
+  "Reserve PATHS against overlapping operations and return their token."
+  (let ((token (delete-dups
+                (mapcar (lambda (path)
+                          (file-name-as-directory (file-truename path)))
+                        (delq nil (copy-sequence paths))))))
+    (dolist (path token)
+      (dolist (active project/operation/reservations)
+        (dolist (other active)
+          (when (or (string-prefix-p path other)
+                    (string-prefix-p other path))
+            (user-error "An operation is already running at %s" other)))))
+    (push token project/operation/reservations)
+    token))
+
+(defun project/operation/release (token)
+  "Release the reservation identified by TOKEN."
+  (setq project/operation/reservations
+        (delq token project/operation/reservations)))
+```
 
 ### `worktree/read-ref`
 
 **After (new definition)**
 
 ```elisp
-(defun worktree/read-ref (prompt candidates require-match default refresh select)
-  "Read from CANDIDATES and call SELECT with the choice and its rows.
-REFRESH, when supplied, takes a callback to reopen this prompt after a fetch."
-  (let ((map (make-sparse-keymap)))
+(defun worktree/read-ref (directory arguments parse prompt require-match default refresh select)
+  "Read refs from DIRECTORY and call SELECT with the choice and its rows.
+PARSE turns Git output into completion rows. REFRESH reopens the same prompt."
+  (let ((origin (selected-window))
+        (source (window-buffer))
+        (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
+        (open-request (tab/current-property 'project/open-request))
+        (location (tab/current-property 'project/location))
+        (worktree (tab/current-property 'worktree/current)))
     (cl-labels
         ((read-again
           (input)
-          (let ((rows (funcall candidates))
-                refresh-input
-                choice)
+          (message "Reading Git refs in %s" directory)
+          (project/process/start
+           directory (cons "git" arguments)
+           (lambda (status output)
+             (if (not (eq status 0))
+                 (message "Could not read Git refs in %s: %s" directory (string-trim output))
+               (project/process/when-minibuffer-free
+                (lambda ()
+                  (when (and (window-live-p origin)
+                             (eq (window-frame origin) (selected-frame))
+                             (eq source (window-buffer origin))
+                             (eq tab (tab/current-property 'tab/identity))
+                             (eq open-request (tab/current-property 'project/open-request))
+                             (equal location (tab/current-property 'project/location))
+                             (equal worktree (tab/current-property 'worktree/current)))
+                    (with-selected-window origin (read-rows (funcall parse output) input)))))))
+           t))
+         (read-rows
+          (rows input)
+          (let ((map (make-sparse-keymap))
+                refresh-input choice)
             (when refresh
               (keymap-set map "C-c C-r"
                           (lambda ()
@@ -177,19 +275,14 @@ REFRESH, when supplied, takes a callback to reopen this prompt after a fetch."
 (defun worktree/read-start-commit (directory git-options refresh select)
   "Read a commit in DIRECTORY and call SELECT with its object ID."
   (worktree/read-ref
-   "Starting point: "
-   (lambda ()
-     (cl-loop for row in
-              (split-string
-               (apply #'project/git/run directory
-                      (append git-options '("-c" "core.warnAmbiguousRefs=true"
-                                            "for-each-ref"
-                                            "--format=%(refname:short)%09%(refname)"
-                                            "refs/heads" "refs/remotes" "refs/tags")))
-               "\n" t)
+   directory (append git-options '("-c" "core.warnAmbiguousRefs=true" "for-each-ref"
+                                   "--format=%(refname:short)%09%(refname)"
+                                   "refs/heads" "refs/remotes" "refs/tags"))
+   (lambda (output)
+     (cl-loop for row in (split-string output "\n" t)
               for (label ref) = (split-string row "\t")
               collect (cons label ref)))
-   nil "HEAD" refresh
+   "Starting point: " nil "HEAD" refresh
    (lambda (start refs)
      (funcall select
               (string-trim
@@ -204,7 +297,7 @@ REFRESH, when supplied, takes a callback to reopen this prompt after a fetch."
 
 [Current definition](../../../../common/config/.config/emacs/init.el#L3091)
 
-Both excerpts use `sh` to represent the existing fixed POSIX shell executable on the selected machine.
+The Before excerpt abbreviates the fixed system POSIX shell path as `sh`. The replacement constructs the same system path for launch, script execution, and the fallback login shell.
 
 **Before**
 
@@ -328,6 +421,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
          (origin-buffer (window-buffer origin))
          (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
          (open-request (tab/current-property 'project/open-request))
+         (selected-location (tab/current-property 'project/location))
+         (selected-worktree (tab/current-property 'worktree/current))
          (entry (term/zmx/project-shell-entry container location
                                                (and (equal (cadr location) "checkout") directory)))
          (default-directory directory)
@@ -336,12 +431,32 @@ When CONTINUATION returns a worktree path, change the shell to that path."
          (scratch (make-nearby-temp-file "project-fetch-" t))
          (script (expand-file-name "fetch" scratch))
          (status-file (expand-file-name "status" scratch))
-         terminal process timer started)
+         (system-shell (file-name-concat "/" "bin" "sh"))
+         terminal process monitor token)
+    (cl-labels
+        ((cancel (&rest _)
+           (run-at-time 0 nil
+                        (lambda ()
+                          (when (process-live-p monitor)
+                            (delete-process monitor)))))
+         (cleanup ()
+           (unwind-protect
+               (progn
+                 (when (buffer-live-p terminal)
+                   (with-current-buffer terminal
+                     (remove-hook 'ghostel-exit-functions #'cancel t)
+                     (remove-hook 'kill-buffer-hook #'cancel t)))
+                 (delete-directory scratch t))
+             (when token
+               (project/operation/release token)))))
     (unwind-protect
         (progn
+          (setq token (project/operation/reserve (list directory)))
+          (message "Fetching Git branches in %s" directory)
           (with-temp-file script
             (insert "trap ':' INT\n"
-                    "printf 'running\\n' > \"${0%/*}/status\" || exit\n"
+                    "printf 'running\\n' > \"${0%/*}/starting\""
+                    " && mv -f \"${0%/*}/starting\" \"${0%/*}/status\" || exit\n"
                     "set -x\n")
             (dolist (remote remotes)
               (insert (mapconcat
@@ -359,10 +474,11 @@ When CONTINUATION returns a worktree path, change the shell to that path."
           (let ((display-buffer-overriding-action window/right-split-action)
                 (startup (unless running
                            (combine-and-quote-strings
-                            (list "sh" "-c"
+                            (list system-shell "-c"
                                   (concat (when (file-remote-p directory)
                                             (concat (term-sessions--login-shell-setup-command) "; "))
-                                          "sh \"$1\"; exec \"${SHELL:-sh}\" -l")
+                                          (format "%s \"$1\"; exec \"${SHELL:-%s}\" -l"
+                                                  system-shell system-shell))
                                   "sh" (file-local-name script))))))
             (term-sessions-open-with-frontend (plist-put entry :cwd (file-local-name directory))
                                               startup 'ghostel t)
@@ -376,46 +492,60 @@ When CONTINUATION returns a worktree path, change the shell to that path."
               (user-error "The project shell is unavailable at %s" directory))
             (with-current-buffer terminal (term/ghostel/resume-input))
             (term-sessions-send-command name
-                                        (concat "sh " (shell-quote-argument (file-local-name script) t))))
-          (let ((deadline (+ (float-time) 60)))
-            (setq timer
-                  (run-at-time
-                   1 1
-                   (lambda ()
-                     (unless (active-minibuffer-window)
-                       (condition-case error-data
-                           (let* ((remote-file-name-inhibit-cache t)
-                                  (status (when (file-exists-p status-file)
-                                            (with-temp-buffer
-                                              (insert-file-contents status-file)
-                                              (string-trim (buffer-string))))))
-                             (when (equal status "running")
-                               (setq started t))
-                             (cond
-                              ((and (equal status "0")
-                                    (window-live-p origin)
-                                    (eq origin-buffer (window-buffer origin))
-                                    (eq (window-frame origin) (selected-frame))
-                                    (eq tab (tab/current-property 'tab/identity))
-                                    (eq open-request (tab/current-property 'project/open-request)))
-                               (cancel-timer timer)
-                               (delete-directory scratch t)
-                               (select-window origin)
-                               (funcall continuation))
-                              ((equal status "0")
-                               (user-error "Fetched branches in %s. Worktree selection was canceled after leaving its pane" directory))
-                              ((and status (string-match-p "\\`[0-9]+\\'" status))
-                               (user-error "Git fetch exited with status %s. See the project shell" status))
-                              ((not (process-live-p process))
-                               (user-error "Project shell detached during branch fetch"))
-                              ((and (not started) (> (float-time) deadline))
-                               (user-error "Git fetch did not start. See the project shell"))))
-                         ((error quit)
-                          (cancel-timer timer)
-                          (ignore-errors (delete-directory scratch t))
-                          (message "%s" (error-message-string error-data))))))))))
-      (unless timer
-        (delete-directory scratch t)))))
+                                        (concat system-shell " " (shell-quote-argument (file-local-name script) t))))
+          (with-current-buffer terminal
+            (add-hook 'ghostel-exit-functions #'cancel nil t)
+            (add-hook 'kill-buffer-hook #'cancel nil t))
+          (setq monitor
+                (project/process/start
+                 directory
+                 (list system-shell "-c"
+                       (concat "limit=60; started=; "
+                               "while :; do "
+                               "if [ -f \"$1\" ]; then "
+                               "IFS= read -r status < \"$1\" || exit 1; "
+                               "case \"$status\" in "
+                               "running) started=yes;; "
+                               "''|*[!0-9]*) exit 1;; "
+                               "*) printf '%s\\n' \"$status\"; exit 0;; "
+                               "esac; fi; "
+                               "if [ -z \"$started\" ]; then "
+                               "[ \"$limit\" -gt 0 ] || exit 124; "
+                               "limit=$((limit - 1)); fi; "
+                               "sleep 1; done")
+                       "wait-for-fetch" (file-local-name status-file))
+                 (lambda (status output)
+                   (cleanup)
+                   (cond
+                    ((not (process-live-p process))
+                     (message "Project shell detached during branch fetch"))
+                    ((eq status 124)
+                     (message "Git fetch did not start. See the project shell"))
+                    ((not (eq status 0))
+                     (message "Could not observe branch fetch in %s: %s" directory
+                              (string-trim output)))
+                    ((not (equal (string-trim output) "0"))
+                     (message "Git fetch exited with status %s. See the project shell"
+                              (string-trim output)))
+                    (t
+                     (project/process/when-minibuffer-free
+                      (lambda ()
+                        (if (and (window-live-p origin)
+                                 (eq origin-buffer (window-buffer origin))
+                                 (eq (window-frame origin) (selected-frame))
+                                 (eq tab (tab/current-property 'tab/identity))
+                                 (eq open-request (tab/current-property 'project/open-request))
+                                 (equal selected-location (tab/current-property 'project/location))
+                                 (equal selected-worktree (tab/current-property 'worktree/current)))
+                            (progn
+                              (select-window origin)
+                              (funcall continuation))
+                          (message "Fetched branches in %s" directory)))))))
+                 t))
+          (unless (process-live-p process)
+            (cancel)))
+      (unless monitor
+        (cleanup))))))
 ```
 
 
@@ -548,31 +678,51 @@ When CONTINUATION returns a worktree path, change the shell to that path."
           (worktree/show container (if bare (worktree/check target bare) target)
                          (not checkout) location))
          (add-worktree
-          (target arguments)
+          (target arguments &optional synchronous)
           (let* ((origin (selected-window))
                  (source (window-buffer origin))
                  (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
                  (open-request (tab/current-property 'project/open-request))
-                 (default-directory directory)
-                 (log (generate-new-buffer "*Git worktree add*")))
-            (project/git/start
-             directory arguments
-             (lambda (status output)
-               (cond
-                ((not (eq status 0))
-                 (when (buffer-live-p log)
-                   (display-buffer log))
-                 (message "Git worktree add failed in %s (%s): %s"
-                          directory status (string-trim output)))
-                ((and (window-live-p origin)
-                      (eq (window-frame origin) (selected-frame))
-                      (eq source (window-buffer origin))
-                      (eq tab (tab/current-property 'tab/identity))
-                      (eq open-request (tab/current-property 'project/open-request))
-                      (not (active-minibuffer-window)))
-                 (with-selected-window origin (open-worktree target)))
-                (t (message "Created worktree at %s" target))))
-             log)))
+                 (selected-location (tab/current-property 'project/location))
+                 (selected-worktree (tab/current-property 'worktree/current))
+                 (token (project/operation/reserve (list directory target)))
+                 process)
+            (unwind-protect
+                (progn
+                  (when (project/path/entry-exists-p target)
+                    (user-error "Worktree path is unavailable: %s" target))
+                  (message "Creating worktree at %s" target)
+                  (if synchronous
+                      (progn
+                        (apply #'project/git/run directory arguments)
+                        (open-worktree target))
+                      (setq process
+                            (project/process/start
+                             directory (cons "git" arguments)
+                             (lambda (status output)
+                               (project/operation/release token)
+                               (cond
+                                ((not (eq status 0))
+                                 (let ((log (generate-new-buffer "*Git worktree add*")))
+                                   (with-current-buffer log
+                                     (setq default-directory directory)
+                                     (insert output)
+                                     (special-mode))
+                                   (display-buffer log))
+                                 (message "Git worktree add failed in %s (%s)"
+                                          directory status))
+                                ((and (window-live-p origin)
+                                      (eq (window-frame origin) (selected-frame))
+                                      (eq source (window-buffer origin))
+                                      (eq tab (tab/current-property 'tab/identity))
+                                      (eq open-request (tab/current-property 'project/open-request))
+                                      (equal selected-location (tab/current-property 'project/location))
+                                      (equal selected-worktree (tab/current-property 'worktree/current))
+                                      (not (active-minibuffer-window)))
+                                 (with-selected-window origin (open-worktree target)))
+                                (t (message "Created worktree at %s" target))))))))
+              (unless process
+                (project/operation/release token)))))
          (create
           (selected)
           (let* ((existing (and selected (string-prefix-p "refs/heads/" selected)))
@@ -604,9 +754,8 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                                    (append git-options '("for-each-ref" "--count=1")))))
               (when (or checkout (worktree/project/registered-paths directory))
                 (user-error "Make an initial commit in an existing worktree first"))
-              (apply #'project/git/run directory
-                     (append args (list "--orphan" "-b" branch "--" destination)))
-              (open-worktree target))
+              (add-worktree target (append args (list "--orphan" "-b" branch "--" destination))
+                            t))
              (t
               (worktree/read-start-commit
                directory git-options refresh
@@ -615,15 +764,11 @@ When CONTINUATION returns a worktree path, change the shell to that path."
       (if initial
           (let ((new "Create a new branch"))
             (worktree/read-ref
-             "Initial branch: "
-             (lambda ()
+             directory '("--git-dir=.bare" "for-each-ref" "--format=%(refname)%09%(symref)"
+                         "refs/heads" "refs/remotes")
+             (lambda (output)
                (let ((branches
-                      (cl-loop for row in
-                               (split-string
-                                (project/git/run directory "--git-dir=.bare" "for-each-ref"
-                                                 "--format=%(refname)%09%(symref)"
-                                                 "refs/heads" "refs/remotes")
-                                "\n" t)
+                      (cl-loop for row in (split-string output "\n" t)
                                for (ref symref) = (split-string row "\t")
                                for remote = (string-prefix-p "refs/remotes/" ref)
                                unless (and remote (not (string-empty-p symref)))
@@ -634,7 +779,7 @@ When CONTINUATION returns a worktree path, change the shell to that path."
                                      ref))))
                  (when (or branches refresh)
                    (cons (list new) branches))))
-             t new refresh
+             "Initial branch: " t new refresh
              (lambda (choice branches) (create (cdr (assoc choice branches))))))
         (create nil)))))
 ```
@@ -642,9 +787,15 @@ When CONTINUATION returns a worktree path, change the shell to that path."
 
 ## Phase 2 - Asynchronous safety scans and worktree removal
 
-Preserve both preflight passes and apply selected mutations in order. Each expensive Git job resumes the iterator on completion. A confirmation that encounters an active minibuffer waits for its exit hook. The iterator handles errors and temporary-index cleanup in the same lexical scopes as the existing checks. Worktree removal keeps Git's unforced behavior. Scope save protection to the directory under deletion and the duration of the final check and apply.
+Run preview scans asynchronously. One scanner process checks all registered worktrees of a project on that host, including initialized submodules for project-wide deletion. It checks sparse paths on the host and feeds NUL-delimited filenames into Git's standard input. The scanner clears flags in a copy, keeps the live index untouched, and removes its temporary files on exit.
 
-Validate clean and dirty checkouts, hidden index flags, subprocess failure, saves during a deletion check, and sequential completion. Success requires the real index to remain intact during temporary-index checks, temporary resources to be released on failure, and state changes to follow successful Git exits. Check TRAMP separately because its connection setup can still wait.
+Collect every move destination before starting a scan. Hold a reservation on the canonical source and destination paths while a project or worktree operation is in flight. Reject overlaps between these commands and use a separate review buffer per project operation. Keep confirmation in the minibuffer and wait for its exit hook if another prompt is active.
+
+For whole-project code deletion and reset, rerun the full preflight synchronously after approval, immediately before deleting each project. This keeps the final scan and recursive removal within one command-loop resumption and catches writes made during the asynchronous preview, including writes outside `save-buffer`. That final scan and recursive deletion can pause Emacs. External processes and other already-running asynchronous writers can still race with deletion. Per-worktree removal remains asynchronous and unforced. Its save guard checks a visited file through the base buffer when a save starts from an indirect buffer. Git's own removal check covers ordinary changes but can miss ignored files and changes hidden by index flags, so the comprehensive scan stays in place. Another Emacs command can still bypass the save guard during asynchronous removal, for example by creating an ignored file through a direct write.
+
+Validate from batch Emacs with clean, dirty, sparse, and nested-submodule fixtures. Check index bytes before and after the scan, including on failure. Exercise overlapping reservations, multi-worktree prompt order and cancellation, direct writes before the final project check, and indirect-buffer saves during worktree removal. Require cleanup of temporary state and tab updates only for successful Git mutations.
+
+The configured `sshx` handler can synchronously initialize a dedicated SSH shell before `make-process` returns. Batching removes repeated starts during each safety scan. Short metadata reads, terminal attach, and synchronous final deletion can still wait over TRAMP. Completion callbacks run outside the process sentinel with `C-g` enabled, but can still encounter TRAMP's busy-connection check. Use the current TRAMP method and profiles. [TRAMP configuration](../../../../common/config/.config/emacs/init.el#L172)
 
 ### Standard library imports
 
@@ -662,76 +813,86 @@ Validate clean and dirty checkouts, hidden index flags, subprocess failure, save
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(require 'generator')
+(require 'generator)
 ```
 
-### `project/git/await`
+### `project/process/await`
 
 **After (new definition)**
 
 ```elisp
-(defmacro project/git/await (directory arguments)
-  "Yield an expensive Git command from an iterator and return its output."
-  (let ((result (make-symbol "git-result")))
+(defmacro project/process/await (directory command &optional synchronous noquery)
+  "Yield COMMAND from an iterator and return its output.
+With SYNCHRONOUS, run COMMAND before resuming. NOQUERY allows an async command to exit with Emacs."
+  (let ((result (make-symbol "process-result")))
     `(let ((,result
             (iter-yield
-             (list ,directory ,arguments (copy-sequence process-environment)))))
+             (list ,directory ,command (copy-sequence process-environment)
+                   ,synchronous ,noquery))))
        (when (car ,result)
          (signal (caar ,result) (cdar ,result)))
        (cdr ,result))))
 ```
 
 
-### `project/git/drive`
+### `project/process/drive`
 
 **After (new definition)**
 
 ```elisp
-(defun project/git/drive (operation)
-  "Resume OPERATION after each Git command or confirmation it yields."
+(defun project/process/drive (operation)
+  "Resume OPERATION after each command or prompt it yields."
   (cl-labels
-      ((confirm (prompt)
-         (if (active-minibuffer-window)
-             (let (after-exit)
-               (setq after-exit
-                     (lambda ()
-                       (remove-hook 'minibuffer-exit-hook after-exit)
-                       ;; The exit hook runs before the minibuffer unwinds.
-                       (run-at-time 0 nil #'confirm prompt)))
-               (add-hook 'minibuffer-exit-hook after-exit))
-           (condition-case err
-               (resume (funcall prompt))
-             ((error quit)
-              (iter-close operation)
-              (message "%s" (error-message-string err))))))
-       (resume (result)
+      ((resume (result)
          (condition-case err
              (let ((request (iter-next operation result)))
                (if (functionp request)
-                   (confirm request)
-                 (cl-destructuring-bind (directory arguments environment) request
-                   (let ((process-environment environment))
+                   (project/process/when-minibuffer-free
+                    (lambda ()
+                      (condition-case prompt-error
+                          (resume (funcall request))
+                        ((error quit)
+                         (iter-close operation)
+                         (message "%s" (error-message-string prompt-error))))))
+                 (cl-destructuring-bind (directory command environment synchronous noquery) request
+                   (let ((process-environment environment)
+                         task-result)
                      (condition-case launch-error
-                         (project/git/start
-                          directory arguments
-                          (lambda (status output)
-                            (let ((failure
-                                   (unless (eq status 0)
-                                     (list 'user-error
-                                           (format "Git %s failed in %s (%s): %s"
-                                                   (car arguments) directory status
-                                                   (string-trim output))))))
-                              (run-at-time 0 nil #'resume (cons failure output)))))
+                         (if synchronous
+                             (with-temp-buffer
+                               (let* ((default-directory (file-name-as-directory directory))
+                                      (coding-system-for-read 'utf-8-unix)
+                                      (status (apply #'process-file "env" nil '(t t) nil
+                                                     "GIT_TERMINAL_PROMPT=0" command)))
+                                 (setq task-result
+                                       (list status (buffer-string)))))
+                           (project/process/start
+                            directory command
+                            (lambda (status output)
+                              (accept-result directory command status output))
+                            noquery))
                        ((error quit)
-                        (run-at-time 0 nil #'resume (cons launch-error nil))))))))
+                        (setq task-result (cons launch-error nil))))
+                     (when task-result
+                       (if (consp (car task-result))
+                           (resume task-result)
+                         (apply #'accept-result directory command task-result)))))))
            (iter-end-of-sequence nil)
            ((error quit)
-            (message "%s" (error-message-string err))))))
+            (message "%s" (error-message-string err)))))
+       (accept-result (directory command status output)
+         (let ((failure
+                (unless (eq status 0)
+                  (list 'user-error
+                        (format "%s failed in %s (%s): %s"
+                                (car command) directory status
+                                (string-trim output))))))
+           (resume (cons failure output)))))
     (resume nil)))
 ```
 
 
-### `worktree/check-clean-checkout`
+### `worktree/check-clean-checkouts`
 
 [Current definition](../../../../common/config/.config/emacs/init.el#L2495)
 
@@ -776,41 +937,83 @@ Validate clean and dirty checkouts, hidden index flags, subprocess failure, save
 **After**
 
 ```elisp
-(iter-defun worktree/check-clean-checkout (tree)
-  "Verify tracked and untracked content before deleting TREE."
-  (let* ((status '("-c" "core.fsmonitor=false" "status" "--porcelain=v1" "-z"
-                   "--untracked-files=all" "--ignored" "--ignore-submodules=none"))
-         flagged)
-    (unless (string-empty-p (project/git/await tree status))
-      (user-error "Commit changes and move untracked or ignored files out of %s first" tree))
-    (dolist (entry (split-string (project/git/await tree '("ls-files" "-v" "-z")) "\0" t))
-      (let* ((tag (aref entry 0))
-             (path (substring entry 2))
-             (file (expand-file-name (concat "./" path) tree)))
-        ;; An absent skip-worktree entry is normal in a sparse checkout.
-        (when (if (memq tag '(?s ?S))
-                  (or (file-exists-p file) (file-symlink-p file))
-                (and (>= tag ?a) (<= tag ?z)))
-          (push path flagged))))
-    (when flagged
-      ;; Inspect suppressed paths without changing the checkout's real index.
-      (let* ((default-directory tree)
-             (index (concat (file-remote-p tree)
-                            (string-remove-suffix
-                             "\n" (project/git/run tree "rev-parse" "--path-format=absolute" "--git-path" "index"))))
-             (copy (make-nearby-temp-file "project-check-index-"))
-             (process-environment (copy-sequence process-environment)))
-        (unwind-protect
-            (progn
-              (copy-file index copy t)
-              (setenv "GIT_INDEX_FILE" (file-local-name copy))
-              (dolist (flag '("--no-assume-unchanged" "--no-skip-worktree"))
-                (project/git/await tree (append (list "update-index" flag "--") flagged)))
-              (unless (string-empty-p (project/git/await tree status))
-                (user-error "Commit changes hidden by Git index flags in %s first" tree)))
-          (delete-file copy))))))
+(iter-defun worktree/check-clean-checkouts (trees &optional recursive synchronous)
+  "Check TREES, which are verified checkout roots on one machine.
+Check initialized submodules when RECURSIVE is non-nil."
+  (when trees
+    (let ((directory (concat (file-remote-p (car trees)) "/"))
+          (script (with-temp-buffer
+                    (insert-file-contents (expand-file-name "worktree-check.bash" config/directory))
+                    (buffer-string)))
+          (paths (mapcar #'file-local-name trees)))
+      (project/process/await
+       directory
+       (append (list "bash" "-c" script "bash" (if recursive "recursive" "checkout")) paths)
+       synchronous t))))
 ```
 
+
+### Host-side checkout safety scan
+
+**After common/config/.config/emacs/worktree-check.bash (new file)**
+
+```bash
+set -e
+
+check_checkout() (
+    scratch=$(mktemp -d -t project-check-index.XXXXXXXXXX)
+    trap 'rm -rf -- "$scratch"' EXIT
+    status=(-c core.fsmonitor=false status --porcelain=v1 -z
+            --untracked-files=all --ignored --ignore-submodules=none)
+
+    GIT_OPTIONAL_LOCKS=0 git "${status[@]}" > "$scratch/status"
+    if [[ -s $scratch/status ]]; then
+        printf 'Commit changes and move untracked or ignored files out of %q first\n' "$PWD" >&2
+        exit 1
+    fi
+
+    git ls-files -v -z > "$scratch/entries"
+    while IFS= read -r -d '' entry; do
+        path=${entry:2}
+        case ${entry:0:1} in
+            S|s) [[ -e ./$path || -L ./$path ]] || continue ;;
+            [a-z]) ;;
+            *) continue ;;
+        esac
+        printf '%s\0' "$path"
+    done < "$scratch/entries" > "$scratch/flagged"
+
+    if [[ -s $scratch/flagged ]]; then
+        index=$(git rev-parse --path-format=absolute --git-path index)
+        cp -- "$index" "$scratch/index"
+        export GIT_INDEX_FILE=$scratch/index
+        git update-index --no-assume-unchanged -z --stdin < "$scratch/flagged"
+        git update-index --no-skip-worktree -z --stdin < "$scratch/flagged"
+        GIT_OPTIONAL_LOCKS=0 git "${status[@]}" > "$scratch/status"
+        if [[ -s $scratch/status ]]; then
+            printf 'Commit changes hidden by Git index flags in %q first\n' "$PWD" >&2
+            exit 1
+        fi
+    fi
+)
+
+mode=$1
+shift
+if [[ $mode == submodule ]]; then
+    check_checkout
+else
+    for tree in "$@"; do
+        (
+            cd -- "$tree"
+            check_checkout
+            if [[ $mode == recursive && -e .gitmodules ]]; then
+                export PROJECT_CHECK_BASH=$BASH_EXECUTION_STRING
+                git submodule foreach --quiet --recursive 'bash -c "$PROJECT_CHECK_BASH" bash submodule'
+            fi
+        )
+    done
+fi
+```
 
 ### `project/operation/preflight`
 
@@ -917,102 +1120,95 @@ Validate clean and dirty checkouts, hidden index flags, subprocess failure, save
 **After**
 
 ```elisp
-(iter-defun project/operation/preflight (operation item &optional metadata-only)
-  "Preflight ITEM for OPERATION and return its verified Git worktrees.
-With METADATA-ONLY, skip Git scans of checkout contents."
-  (pcase-let* ((`(,code ,notes ,new-code ,new-notes ,legacy) item)
-               (moving (memq operation '(rename archive restore)))
-               (delete-code (memq operation '(delete-code reset)))
-               (delete-notes (memq operation '(delete-notes reset)))
-               (has-code (project/path/entry-exists-p code))
-               (has-notes (project/path/entry-exists-p notes))
-               (check-code (or moving delete-code))
-               (check-notes (or moving delete-notes))
-               (bare (and has-code (expand-file-name ".bare" code)))
-               (worktrees nil))
-    (when (and code
-               (or (memq operation '(rename archive))
-                   (and (eq operation 'reset) (not has-code) (not legacy)))
-               (project/locations code))
-      (user-error "Detach the project's saved locations before %s" operation))
-    (when (and (or moving (eq operation 'delete-code)) (not has-code))
-      (user-error "Project code root is missing: %s" code))
-    (when (and (eq operation 'delete-notes) (not has-notes))
-      (user-error "Project notes folder is missing: %s" notes))
-    (when (and (eq operation 'reset) (not legacy) has-notes (project/notes/legacy-p notes))
-      (user-error "Select legacy notes through the legacy reset command: %s" notes))
-    (when (and (eq operation 'reset) (not legacy) (not has-code) has-notes
-               (not (project/overview/orphan-p notes)))
-      (user-error "Orphan reset requires an ordinary project.org in %s" notes))
-    (when (and (eq operation 'reset) (not (or has-code has-notes)))
-      (user-error "Neither selected directory exists: %s / %s" code notes))
-    (when (and code notes
-               (or (project/path/within-p notes code) (project/path/within-p code notes)))
-      (user-error "Code and notes paths overlap: %s and %s" code notes))
-    (dolist (path (list (and check-code code) (and check-notes notes)))
-      (when path
-        (project/path/check-no-attached-checkouts path)
-        (dolist (root (apply #'append (mapcar #'cdr project/roots)))
-          (when (project/path/within-p root path)
-            (user-error "Project directory %s contains configured root %s" path root)))))
-    (when (and check-code has-code)
-      (project/path/require-real-directory code)
-      (let ((git-directory
-             (cond
-              ((project/path/entry-exists-p bare)
-               (when (project/path/entry-exists-p (expand-file-name ".git" code))
-                 (user-error "Ambiguous repository layout with both .git and .bare in %s" code))
-               (if (and (not legacy) (not (eq operation 'restore)))
-                   (project/code/require-container code)
-                 (project/path/require-real-directory bare)
-                 (unless (equal (string-trim (project/git/run code
-                                                             (concat "--git-dir=" bare)
-                                                             "rev-parse" "--is-bare-repository"))
-                                "true")
-                   (user-error "Expected a bare Git repository at %s" bare)))
-               bare)
-              (legacy
-               (let ((top (string-remove-suffix "\n" (project/git/run code "rev-parse" "--show-toplevel")))
-                     (common (string-remove-suffix "\n"
-                              (project/git/run code "rev-parse" "--path-format=absolute"
-                                              "--git-common-dir"))))
-                 (unless (and (file-equal-p code top)
-                              (file-in-directory-p common code))
-                   (user-error "Unsupported checkout %s; Git common directory is %s" code common))
-                 common))
-              (t (user-error "Expected a bare Git repository at %s" bare)))))
-        (setq worktrees (worktree/git/registered-paths code (concat "--git-dir=" git-directory)))
-        (when delete-code (project/operation/check-clean-buffers code))
-        (dolist (tree worktrees)
-          (unless (project/path/under-truename-p tree code)
-            (user-error "External registered worktree %s blocks %s" tree code))
-          (project/path/require-real-directory tree)
-          (worktree/check tree git-directory)
-          (when (and delete-code (not metadata-only))
-            (iter-yield-from (worktree/check-clean-checkout tree))
-            (when (file-exists-p (expand-file-name ".gitmodules" tree))
-              (dolist (submodule
-                       (split-string
-                        (project/git/await tree '("submodule" "foreach" "--quiet" "--recursive"
-                                                  "printf '%s\\0' \"$PWD\""))
-                        "\0" t))
-                (iter-yield-from (worktree/check-clean-checkout submodule))))))))
-    (when (and check-notes has-notes)
-      (project/path/require-real-directory notes)
-      (when delete-notes (project/operation/check-clean-buffers notes)))
-    (when moving
-      (dolist (entry (append (project/operation/buffer-paths-in code)
-                             (project/operation/buffer-paths-in notes)))
-        (when (cadr entry) (project/operation/check-visited-version (car entry))))
-      (dolist (destination (list new-code new-notes))
-        (when (project/path/entry-exists-p destination)
-          (user-error "Destination already exists: %s" destination)))
-      (when (and (eq operation 'rename)
-                 (file-symlink-p (expand-file-name "project.org" notes)))
-        (user-error "Cannot update a linked overview at %s" notes)))
-    (project/operation/check-no-active-processes (and check-code has-code code)
-                                (and check-notes has-notes notes))
-    worktrees))
+(iter-defun project/operation/preflight (operation item &optional synchronous)
+            "Preflight ITEM for OPERATION and return its verified Git worktrees.
+With SYNCHRONOUS, complete the checkout checks before returning."
+            (pcase-let* ((`(,code ,notes ,new-code ,new-notes ,legacy) item)
+                         (moving (memq operation '(rename archive restore)))
+                         (delete-code (memq operation '(delete-code reset)))
+                         (delete-notes (memq operation '(delete-notes reset)))
+                         (has-code (project/path/entry-exists-p code))
+                         (has-notes (project/path/entry-exists-p notes))
+                         (check-code (or moving delete-code))
+                         (check-notes (or moving delete-notes))
+                         (bare (and has-code (expand-file-name ".bare" code)))
+                         (worktrees nil))
+              (when (and code
+                         (or (memq operation '(rename archive))
+                             (and (eq operation 'reset) (not has-code) (not legacy)))
+                         (project/locations code))
+                (user-error "Detach the project's saved locations before %s" operation))
+              (when (and (or moving (eq operation 'delete-code)) (not has-code))
+                (user-error "Project code root is missing: %s" code))
+              (when (and (eq operation 'delete-notes) (not has-notes))
+                (user-error "Project notes folder is missing: %s" notes))
+              (when (and (eq operation 'reset) (not legacy) has-notes (project/notes/legacy-p notes))
+                (user-error "Select legacy notes through the legacy reset command: %s" notes))
+              (when (and (eq operation 'reset) (not legacy) (not has-code) has-notes
+                         (not (project/overview/orphan-p notes)))
+                (user-error "Orphan reset requires an ordinary project.org in %s" notes))
+              (when (and (eq operation 'reset) (not (or has-code has-notes)))
+                (user-error "Neither selected directory exists: %s / %s" code notes))
+              (when (and code notes
+                         (or (project/path/within-p notes code) (project/path/within-p code notes)))
+                (user-error "Code and notes paths overlap: %s and %s" code notes))
+              (dolist (path (list (and check-code code) (and check-notes notes)))
+                (when path
+                  (project/path/check-no-attached-checkouts path)
+                  (dolist (root (apply #'append (mapcar #'cdr project/roots)))
+                    (when (project/path/within-p root path)
+                      (user-error "Project directory %s contains configured root %s" path root)))))
+              (when (and check-code has-code)
+                (project/path/require-real-directory code)
+                (let ((git-directory
+                       (cond
+                        ((project/path/entry-exists-p bare)
+                         (when (project/path/entry-exists-p (expand-file-name ".git" code))
+                           (user-error "Ambiguous repository layout with both .git and .bare in %s" code))
+                         (if (and (not legacy) (not (eq operation 'restore)))
+                             (project/code/require-container code)
+                           (project/path/require-real-directory bare)
+                           (unless (equal (string-trim (project/git/run code
+                                                                        (concat "--git-dir=" bare)
+                                                                        "rev-parse" "--is-bare-repository"))
+                                          "true")
+                             (user-error "Expected a bare Git repository at %s" bare)))
+                         bare)
+                        (legacy
+                         (let ((top (string-remove-suffix "\n" (project/git/run code "rev-parse" "--show-toplevel")))
+                               (common (string-remove-suffix "\n"
+                                                             (project/git/run code "rev-parse" "--path-format=absolute"
+                                                                              "--git-common-dir"))))
+                           (unless (and (file-equal-p code top)
+                                        (file-in-directory-p common code))
+                             (user-error "Unsupported checkout %s; Git common directory is %s" code common))
+                           common))
+                        (t (user-error "Expected a bare Git repository at %s" bare)))))
+                  (setq worktrees (worktree/git/registered-paths code (concat "--git-dir=" git-directory)))
+                  (when delete-code (project/operation/check-clean-buffers code))
+                  (dolist (tree worktrees)
+                    (unless (project/path/under-truename-p tree code)
+                      (user-error "External registered worktree %s blocks %s" tree code))
+                    (project/path/require-real-directory tree)
+                    (worktree/check tree git-directory))
+                  (when delete-code
+                    (iter-yield-from (worktree/check-clean-checkouts worktrees t synchronous)))))
+              (when (and check-notes has-notes)
+                (project/path/require-real-directory notes)
+                (when delete-notes (project/operation/check-clean-buffers notes)))
+              (when moving
+                (dolist (entry (append (project/operation/buffer-paths-in code)
+                                       (project/operation/buffer-paths-in notes)))
+                  (when (cadr entry) (project/operation/check-visited-version (car entry))))
+                (dolist (destination (list new-code new-notes))
+                  (when (project/path/entry-exists-p destination)
+                    (user-error "Destination already exists: %s" destination)))
+                (when (and (eq operation 'rename)
+                           (file-symlink-p (expand-file-name "project.org" notes)))
+                  (user-error "Cannot update a linked overview at %s" notes)))
+              (project/operation/check-no-active-processes (and check-code has-code code)
+                                                           (and check-notes has-notes notes))
+              worktrees))
 ```
 
 
@@ -1112,7 +1308,7 @@ With METADATA-ONLY, skip Git scans of checkout contents."
 ```elisp
 (defun project/operation/confirm-and-apply (operation items)
   "Review ITEMS together, then apply OPERATION in preview order."
-  (project/git/drive
+  (project/process/drive
    (iter-make
     (let ((label (pcase operation
                    ('delete-code "Delete code and retain notes/tasks")
@@ -1121,10 +1317,10 @@ With METADATA-ONLY, skip Git scans of checkout contents."
                    ('rename "Rename projects")
                    ('archive "Archive projects")
                    ('restore "Restore projects")))
-          (code-count 0) (notes-count 0) reviewed blockers paths)
+          paths)
       (unless items (user-error "Select project targets first"))
       (dolist (item items)
-        (pcase-let ((`(,code ,notes ,new-code ,new-notes ,_ ,name) item))
+        (pcase-let ((`(,code ,notes ,new-code ,new-notes) (seq-take item 4)))
           (dolist (path (pcase operation
                           ('delete-code (list code))
                           ('delete-notes (list notes))
@@ -1134,86 +1330,76 @@ With METADATA-ONLY, skip Git scans of checkout contents."
                 (when (or (project/path/within-p path previous)
                           (project/path/within-p previous path))
                   (user-error "Overlapping project paths: %s and %s" path previous)))
-              (push path paths)))
-          (condition-case failure
-              (let ((trees (iter-yield-from (project/operation/preflight operation item)))
-                    (has-code (project/path/entry-exists-p code))
-                    (has-notes (project/path/entry-exists-p notes)))
-                (when (and has-code (memq operation '(delete-code reset))) (cl-incf code-count))
-                (when (and has-notes (memq operation '(delete-notes reset))) (cl-incf notes-count))
-                (push (concat name "\n"
-                              (format "  Code: %s%s%s%s\n"
-                                      (or code "none selected") (if (and code (not has-code)) " (absent)" "")
-                                      (if (and has-code (not (eq operation 'delete-notes)))
-                                          (format " (%d worktrees)" (length trees)) "")
-                                      (if new-code (concat " -> " new-code) ""))
-                              (format "  Notes: %s%s%s\n" notes (if has-notes "" " (absent)")
-                                      (if new-notes (concat " -> " new-notes) ""))
-                              (if (eq operation 'delete-notes)
-                                  (concat "  Contents: "
-                                          (string-join (directory-files notes nil directory-files-no-dot-files-regexp t) ", ")
-                                          "\n") ""))
-                      reviewed))
-            (error (push (format "%s: %s" name (error-message-string failure)) blockers)))))
-      (when blockers
-        (user-error "%s blocked:\n%s" label (string-join (nreverse blockers) "\n")))
-      (when (iter-yield
-             (lambda ()
-               (save-window-excursion
-                 (with-current-buffer (get-buffer-create "*Project operation review*")
-                   (setq default-directory temporary-file-directory)
-                   (let ((inhibit-read-only t))
-                     (erase-buffer)
-                     (insert label "\n\n" (string-join (nreverse reviewed) "\n"))
-                     (when (memq operation '(delete-code delete-notes reset))
-                       (insert (format "\nDirectories to delete: %d code, %d notes\n" code-count notes-count)))
-                     (insert "\nClose externally started processes using these directories before proceeding.\n")
-                     (goto-char (point-min))
-                     (special-mode))
-                   (display-buffer (current-buffer)))
-                 (y-or-n-p (format "%s (%d selected)? " label (length items))))))
-        (let ((pending items) completed)
-          (while pending
-            (let* ((item (pop pending))
-                   (name (nth 5 item))
-                   (code-deleted nil))
-              (condition-case failure
-                  (pcase-let* ((`(,code ,notes ,new-code ,new-notes) (seq-take item 4))
-                              (delete-code (and code (memq operation '(delete-code reset))))
-                              (saved nil)
-                              (record-save (lambda (&rest _)
-                                             (when (project/path/within-p buffer-file-name code)
-                                               (setq saved t)))))
-                    (when delete-code
-                      (advice-add 'basic-save-buffer :before record-save))
-                    (unwind-protect
-                        (let ((trees (iter-yield-from (project/operation/preflight operation item))))
-                          (if (memq operation '(rename archive restore))
-                              (project/operation/move-directories operation code notes new-code new-notes trees)
-                            (when delete-code
-                              (let ((current (iter-yield-from
-                                              (project/operation/preflight operation item t))))
-                                (when (or saved
-                                          (not (equal (sort (copy-sequence trees) #'string<)
-                                                      (sort (copy-sequence current) #'string<))))
-                                  (user-error "Project changed during the deletion check: %s" code)))
-                              (when (file-directory-p code)
+              (push path paths)))))
+      (let ((reservation (project/operation/reserve paths)))
+        (unwind-protect
+            (let ((code-count 0) (notes-count 0) reviewed blockers)
+              (message "Checking %d project(s): %s" (length items) label)
+              (dolist (item items)
+                (pcase-let ((`(,code ,notes ,new-code ,new-notes ,_ ,name) item))
+                  (condition-case failure
+                      (let ((trees (iter-yield-from (project/operation/preflight operation item)))
+                            (has-code (project/path/entry-exists-p code))
+                            (has-notes (project/path/entry-exists-p notes)))
+                        (when (and has-code (memq operation '(delete-code reset))) (cl-incf code-count))
+                        (when (and has-notes (memq operation '(delete-notes reset))) (cl-incf notes-count))
+                        (push (concat name "\n"
+                                      (format "  Code: %s%s%s%s\n"
+                                              (or code "none selected") (if (and code (not has-code)) " (absent)" "")
+                                              (if (and has-code (not (eq operation 'delete-notes)))
+                                                  (format " (%d worktrees)" (length trees)) "")
+                                              (if new-code (concat " -> " new-code) ""))
+                                      (format "  Notes: %s%s%s\n" notes (if has-notes "" " (absent)")
+                                              (if new-notes (concat " -> " new-notes) ""))
+                                      (if (eq operation 'delete-notes)
+                                          (concat "  Contents: "
+                                                  (string-join (directory-files notes nil directory-files-no-dot-files-regexp t) ", ")
+                                                  "\n") ""))
+                              reviewed))
+                    (error (push (format "%s: %s" name (error-message-string failure)) blockers)))))
+              (when blockers
+                (user-error "%s blocked:\n%s" label (string-join (nreverse blockers) "\n")))
+              (when (iter-yield
+                     (lambda ()
+                       (let ((review (generate-new-buffer "*Project operation review*")))
+                         (unwind-protect
+                             (save-window-excursion
+                               (with-current-buffer review
+                                 (setq default-directory temporary-file-directory)
+                                 (insert label "\n\n" (string-join (nreverse reviewed) "\n"))
+                                 (when (memq operation '(delete-code delete-notes reset))
+                                   (insert (format "\nDirectories to delete: %d code, %d notes\n" code-count notes-count)))
+                                 (insert "\nClose externally started processes using these directories before proceeding.\n")
+                                 (goto-char (point-min))
+                                 (special-mode)
+                                 (display-buffer review))
+                               (y-or-n-p (format "%s (%d selected)? " label (length items))))
+                           (kill-buffer review)))))
+                (let ((pending items) completed)
+                  (while pending
+                    (let* ((item (pop pending))
+                           (name (nth 5 item))
+                           (code-deleted nil))
+                      (condition-case failure
+                          (pcase-let* ((`(,code ,notes ,new-code ,new-notes) (seq-take item 4))
+                                       (trees (iter-yield-from (project/operation/preflight operation item t))))
+                            (if (memq operation '(rename archive restore))
+                                (project/operation/move-directories operation code notes new-code new-notes trees)
+                              (when (and code (memq operation '(delete-code reset)) (file-directory-p code))
                                 (project/operation/delete-directory code t)
-                                (setq code-deleted t)))
-                            (when (and notes (memq operation '(delete-notes reset))
-                                       (file-directory-p notes))
-                              (project/operation/delete-directory notes nil))))
-                      (when delete-code
-                        (advice-remove 'basic-save-buffer record-save)))
-                    (push name completed))
-                ((error quit)
-                 (user-error "%s failed for %s: %s%s. Completed: %s. Unattempted: %s"
-                             label name (if code-deleted (format "code removed at %s; " (car item)) "")
-                             (error-message-string failure)
-                             (or (and completed (string-join (reverse completed) ", ")) "none")
-                             (or (and pending (string-join (mapcar (lambda (entry) (nth 5 entry)) pending) ", "))
-                                 "none"))))))
-          (message "%s completed for %s" label (string-join (nreverse completed) ", "))))))))
+                                (setq code-deleted t))
+                              (when (and notes (memq operation '(delete-notes reset)) (file-directory-p notes))
+                                (project/operation/delete-directory notes nil)))
+                            (push name completed))
+                        ((error quit)
+                         (user-error "%s failed for %s: %s%s. Completed: %s. Unattempted: %s"
+                                     label name (if code-deleted (format "code removed at %s; " (car item)) "")
+                                     (error-message-string failure)
+                                     (or (and completed (string-join (reverse completed) ", ")) "none")
+                                     (or (and pending (string-join (mapcar (lambda (entry) (nth 5 entry)) pending) ", "))
+                                         "none"))))))
+                  (message "%s completed for %s" label (string-join (nreverse completed) ", ")))))
+          (project/operation/release reservation)))))))
 ```
 
 
@@ -1328,7 +1514,7 @@ With METADATA-ONLY, skip Git scans of checkout contents."
 **After**
 
 ```elisp
-(iter-defun worktree/confirm-and-apply (targets move)
+(defun worktree/confirm-and-apply (targets move)
   "Review selected TARGETS, then move or remove each checkout with Git."
   (let* ((rows (delete-dups (worktree/resolve-targets targets)))
          (operation (if move "Move" "Remove"))
@@ -1352,100 +1538,114 @@ With METADATA-ONLY, skip Git scans of checkout contents."
                                     (project/path/within-p (nth 2 plan) destination)))
                               plans))
             (user-error "Worktree destinations overlap: %s" destination))
-          (project/operation/check-no-active-processes tree)
-          (project/operation/check-clean-buffers tree)
-          (iter-yield-from (worktree/check-clean-checkout tree))
           (push (list container tree destination directory) plans))))
     (setq plans (nreverse plans))
-    (when (iter-yield
-           (lambda ()
-             (org/selection/confirm
-              (format "%s %d worktree(s)? " operation (length plans))
-              (mapcar (lambda (plan)
-                        (if move (concat (nth 1 plan) " -> " (nth 2 plan)) (nth 1 plan)))
-                      plans))))
-      (let (completed)
-        (while plans
-          (pcase-let* ((`(,container ,tree ,destination ,directory) (pop plans))
-                       (parent (file-name-directory (directory-file-name tree)))
-                       (git-argument (if move "move" "remove"))
-                       (applied nil))
-            (condition-case err
-                (let ((prevent-save
-                       (lambda (&rest _arguments)
-                         (when (project/path/within-p buffer-file-name tree)
-                           (user-error "Wait for worktree removal before saving files in %s" tree)))))
-                  (unless move
-                    (advice-add 'basic-save-buffer :before prevent-save))
-                  (unwind-protect
-                    (progn
-                      (worktree/require-registered directory tree destination)
-                      (iter-yield-from (worktree/check-clean-checkout tree))
-                      (worktree/require-registered directory tree destination)
-                      (project/path/check-no-attached-checkouts tree)
-                      (project/operation/check-no-active-processes tree)
-                      (project/operation/check-clean-buffers tree)
-                      (let ((buffers (and move (project/operation/buffer-paths-in tree)))
-                            (remembered (seq-filter (lambda (root)
-                                                     (and (equal (file-remote-p root) (file-remote-p tree))
-                                                          (file-equal-p root tree)))
-                                                   (project/index/remembered-roots)))
-                            (new-tree (and destination (file-name-as-directory (file-truename destination)))))
-                        (when move
-                          (pcase-dolist (`(,buffer ,file ,_directory) buffers)
-                            (when file (project/operation/check-visited-version buffer)))
-                          (make-directory (file-name-directory (directory-file-name new-tree)) t))
-                        (let ((arguments (append
-                                          (list "--git-dir=.bare" "worktree" git-argument
-                                                "--" (file-local-name (directory-file-name tree)))
-                                          (when new-tree
-                                            (list (file-local-name (directory-file-name new-tree)))))))
-                          (if move
-                              (apply #'project/git/run directory arguments)
-                            (project/git/await directory arguments)))
-                        (setq applied (if new-tree (concat "Git moved checkout to " new-tree)
-                                        "Git removed checkout"))
-                        (dolist (frame (frame-list))
-                          (let ((tabs (tab-bar-tabs frame)))
-                            (dolist (tab tabs)
-                              (when (and (equal container (alist-get 'my/project-container (cdr tab)))
-                                         (equal tree (alist-get 'worktree/current (cdr tab))))
-                                (setf (alist-get 'worktree/current (cdr tab)) new-tree)))
-                            (tab-bar-tabs-set tabs frame)))
-                        (pcase-dolist (`(,buffer ,file ,directory)
-                                       (if move buffers (project/operation/buffer-paths-in tree)))
-                          (with-current-buffer buffer
-                            (when directory
-                              (setq default-directory
-                                    (if new-tree
-                                        (file-name-as-directory
-                                         (project/path/rebase directory tree new-tree))
-                                      parent)))
-                            (if new-tree
+    (project/process/drive
+     (iter-make
+      (let* ((paths (cl-loop for (_ tree destination _) in plans
+                             collect tree
+                             when destination collect destination))
+             (reservation (project/operation/reserve paths)))
+        (unwind-protect
+            (progn
+              (message "Checking %d worktree(s) for %s" (length plans) (downcase operation))
+              (pcase-dolist (`(,_ ,tree ,destination ,directory) plans)
+                (worktree/require-registered directory tree destination)
+                (project/path/check-no-attached-checkouts tree)
+                (project/operation/check-no-active-processes tree)
+                (project/operation/check-clean-buffers tree)
+                (iter-yield-from (worktree/check-clean-checkouts (list tree))))
+              (when (iter-yield
+                     (lambda ()
+                       (org/selection/confirm
+                        (format "%s %d worktree(s)? " operation (length plans))
+                        (mapcar (lambda (plan)
+                                  (if move (concat (nth 1 plan) " -> " (nth 2 plan)) (nth 1 plan)))
+                                plans))))
+                (let (completed)
+                  (while plans
+                    (pcase-let* ((`(,container ,tree ,destination ,directory) (pop plans))
+                                 (parent (file-name-directory (directory-file-name tree)))
+                                 (git-argument (if move "move" "remove"))
+                                 (applied nil))
+                      (condition-case err
+                          (let ((prevent-save
+                                 (lambda (&rest _arguments)
+                                   (when (project/path/within-p
+                                          (buffer-local-value 'buffer-file-name
+                                                              (or (buffer-base-buffer) (current-buffer)))
+                                          tree)
+                                     (user-error "Wait for worktree removal before saving files in %s" tree)))))
+                            (unwind-protect
                                 (progn
-                                  (when file
-                                    (set-visited-file-name (project/path/rebase file tree new-tree) t t))
-                                  (when (derived-mode-p 'dired-mode)
-                                    (setq dired-directory default-directory)
-                                    (revert-buffer)))
-                              (when (or file (not buffer-file-name))
-                                (unless (and (not (buffer-modified-p))
-                                             (kill-buffer buffer))
-                                  (message "Worktree %s removed but buffer %s remains"
-                                           tree (buffer-name buffer)))))))
-                        (dolist (root remembered)
-                          (project/index/forget-root root))
-                        (when (and new-tree remembered)
-                          (project/index/remember-root new-tree)))
-                      (push tree completed))
-                    (unless move
-                      (advice-remove 'basic-save-buffer prevent-save))))
-              ((error quit)
-               (user-error "Completed: %s. Failed: %s (%s%s). Unattempted: %s"
-                           (or (reverse completed) "none") tree
-                           (if applied (concat applied ". ") "") (error-message-string err)
-                           (or (mapcar #'cadr plans) "none"))))))
-        (message "%s: %d worktree(s)" operation (length completed))))))
+                                  (unless move
+                                    (advice-add 'basic-save-buffer :before prevent-save))
+                                  (worktree/require-registered directory tree destination)
+                                  (iter-yield-from (worktree/check-clean-checkouts (list tree)))
+                                  (worktree/require-registered directory tree destination)
+                                  (project/path/check-no-attached-checkouts tree)
+                                  (project/operation/check-no-active-processes tree)
+                                  (project/operation/check-clean-buffers tree)
+                                  (let ((buffers (and move (project/operation/buffer-paths-in tree)))
+                                        (remembered (seq-filter (lambda (root)
+                                                                  (and (equal (file-remote-p root) (file-remote-p tree))
+                                                                       (file-equal-p root tree)))
+                                                                (project/index/remembered-roots)))
+                                        (new-tree (and destination (file-name-as-directory (file-truename destination)))))
+                                    (when move
+                                      (pcase-dolist (`(,buffer ,file ,_directory) buffers)
+                                        (when file (project/operation/check-visited-version buffer)))
+                                      (make-directory (file-name-directory (directory-file-name new-tree)) t))
+                                    (let ((arguments (append
+                                                      (list "git" "--git-dir=.bare" "worktree" git-argument
+                                                            "--" (file-local-name (directory-file-name tree)))
+                                                      (when new-tree
+                                                        (list (file-local-name (directory-file-name new-tree)))))))
+                                      (project/process/await directory arguments move))
+                                    (setq applied (if new-tree (concat "Git moved checkout to " new-tree)
+                                                    "Git removed checkout"))
+                                    (dolist (frame (frame-list))
+                                      (let ((tabs (tab-bar-tabs frame)))
+                                        (dolist (tab tabs)
+                                          (when (and (equal container (alist-get 'my/project-container (cdr tab)))
+                                                     (equal tree (alist-get 'worktree/current (cdr tab))))
+                                            (setf (alist-get 'worktree/current (cdr tab)) new-tree)))
+                                        (tab-bar-tabs-set tabs frame)))
+                                    (pcase-dolist (`(,buffer ,file ,directory)
+                                                   (if move buffers (project/operation/buffer-paths-in tree)))
+                                      (with-current-buffer buffer
+                                        (when directory
+                                          (setq default-directory
+                                                (if new-tree
+                                                    (file-name-as-directory
+                                                     (project/path/rebase directory tree new-tree))
+                                                  parent)))
+                                        (if new-tree
+                                            (progn
+                                              (when file
+                                                (set-visited-file-name (project/path/rebase file tree new-tree) t t))
+                                              (when (derived-mode-p 'dired-mode)
+                                                (setq dired-directory default-directory)
+                                                (revert-buffer)))
+                                          (when (or file (not buffer-file-name))
+                                            (unless (and (not (buffer-modified-p))
+                                                         (kill-buffer buffer))
+                                              (message "Worktree %s removed but buffer %s remains"
+                                                       tree (buffer-name buffer)))))))
+                                    (dolist (root remembered)
+                                      (project/index/forget-root root))
+                                    (when (and new-tree remembered)
+                                      (project/index/remember-root new-tree)))
+                                  (push tree completed))
+                              (unless move
+                                (advice-remove 'basic-save-buffer prevent-save))))
+                        ((error quit)
+                         (user-error "Completed: %s. Failed: %s (%s%s). Unattempted: %s"
+                                     (or (reverse completed) "none") tree
+                                     (if applied (concat applied ". ") "") (error-message-string err)
+                                     (or (mapcar #'cadr plans) "none"))))))
+                  (message "%s: %d worktree(s)" operation (length completed)))))
+          (project/operation/release reservation)))))))
 ```
 
 
@@ -1453,7 +1653,7 @@ With METADATA-ONLY, skip Git scans of checkout contents."
 
 [Current definition](../../../../common/config/.config/emacs/init.el#L3389)
 
-**Before**
+**Before and after**
 
 ```elisp
 (defun worktree/move (&optional targets)
@@ -1462,36 +1662,18 @@ With METADATA-ONLY, skip Git scans of checkout contents."
   (worktree/confirm-and-apply targets t))
 ```
 
-**After**
-
-```elisp
-(defun worktree/move (&optional targets)
-  "Move existing selected worktrees, retaining their branches."
-  (interactive)
-  (project/git/drive (worktree/confirm-and-apply targets t)))
-```
-
 
 ### `worktree/delete`
 
 [Current definition](../../../../common/config/.config/emacs/init.el#L3394)
 
-**Before**
+**Before and after**
 
 ```elisp
 (defun worktree/delete (&optional targets)
   "Remove existing selected worktrees, retaining their branches and notes."
   (interactive)
   (worktree/confirm-and-apply targets nil))
-```
-
-**After**
-
-```elisp
-(defun worktree/delete (&optional targets)
-  "Remove existing selected worktrees, retaining their branches and notes."
-  (interactive)
-  (project/git/drive (worktree/confirm-and-apply targets nil)))
 ```
 
 
@@ -1505,19 +1687,19 @@ With METADATA-ONLY, skip Git scans of checkout contents."
 | [1218](../../../../common/config/.config/emacs/init.el#L1218) | `worktree/check` | Sync |
 | [1226](../../../../common/config/.config/emacs/init.el#L1226) | `worktree/git/registered-paths` | Sync |
 | [1459](../../../../common/config/.config/emacs/init.el#L1459) | `worktree/require-current` | Sync |
-| [1813](../../../../common/config/.config/emacs/init.el#L1813) | `worktree/read-start-commit` | Sync |
+| [1813](../../../../common/config/.config/emacs/init.el#L1813) | `worktree/read-start-commit` | Async ref listing |
 | [1821](../../../../common/config/.config/emacs/init.el#L1821) | `worktree/read-start-commit` | Sync |
 | [1947](../../../../common/config/.config/emacs/init.el#L1947) | `project/setup/watch` | Sync |
 | [2366](../../../../common/config/.config/emacs/init.el#L2366) | `worktree/repair-after-move` | Sync |
-| [2500](../../../../common/config/.config/emacs/init.el#L2500) | `worktree/check-clean-checkout` | Async |
-| [2502](../../../../common/config/.config/emacs/init.el#L2502) | `worktree/check-clean-checkout` | Async |
-| [2516](../../../../common/config/.config/emacs/init.el#L2516) | `worktree/check-clean-checkout` | Sync |
-| [2524](../../../../common/config/.config/emacs/init.el#L2524) | `worktree/check-clean-checkout` | Async |
-| [2525](../../../../common/config/.config/emacs/init.el#L2525) | `worktree/check-clean-checkout` | Async |
+| [2500](../../../../common/config/.config/emacs/init.el#L2500) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2502](../../../../common/config/.config/emacs/init.el#L2502) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2516](../../../../common/config/.config/emacs/init.el#L2516) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2524](../../../../common/config/.config/emacs/init.el#L2524) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
+| [2525](../../../../common/config/.config/emacs/init.el#L2525) | `worktree/check-clean-checkout` | Batched scan, synchronous final pass for project deletion |
 | [2600](../../../../common/config/.config/emacs/init.el#L2600) | `project/operation/preflight` | Sync |
 | [2607](../../../../common/config/.config/emacs/init.el#L2607) | `project/operation/preflight` | Sync |
 | [2609](../../../../common/config/.config/emacs/init.el#L2609) | `project/operation/preflight` | Sync |
-| [2627](../../../../common/config/.config/emacs/init.el#L2627) | `project/operation/preflight` | Async |
+| [2627](../../../../common/config/.config/emacs/init.el#L2627) | `project/operation/preflight` | Batched submodule scan, synchronous final pass for project deletion |
 | [3216](../../../../common/config/.config/emacs/init.el#L3216) | `worktree/create` | Sync |
 | [3222](../../../../common/config/.config/emacs/init.el#L3222) | `worktree/create` | Sync |
 | [3259](../../../../common/config/.config/emacs/init.el#L3259) | `worktree/create` | Async |
@@ -1895,19 +2077,20 @@ one. Use `SPC q d` to stop a zmx session.
 
 ```markdown
 Use `SPC W c` to create a worktree from stored branch refs. Press `C-c C-r`
-in the branch picker to fetch in the project shell and return to the picker.
+in the branch picker to fetch in the project shell and reopen the picker
+with your input intact.
 When Git finishes creating the checkout, Emacs opens it if the invoking
 project view is still current. Use `SPC q d` to stop a zmx session.
 ```
 
 ## Validation of this proposal
 
-- Batch Emacs parsed the complete Lisp definitions and loaded the combined proposal. A subprocess probe verified status and output delivery, including a nonzero Git result returned into the existing error path.
-- Local fixtures exercised populated worktree creation in a managed bare repository and an attached checkout. A simulated picker refresh preserved the selected stage and typed input.
-- A real local Git fixture exercised the copied-index check for a hidden modification. A separate simulated project-deletion fixture exercised the two passes, save detection, changed worktree registrations, and cleanup.
-- Two real asynchronous Git commands completed with a simulated active minibuffer. Confirmation waited through nested minibuffer exits and ran once after the outer prompt closed.
-- Integrated GUI interaction and live SSH or Ghostel behavior remain unverified.
+- Batch Emacs 31.1 loaded the proposed definitions with the corrected generator import. Subprocess probes exercised exit status, failure output, literal NUL and carriage return handling, EOF for a command that reads stdin, and one-shot confirmation after a nested minibuffer exit.
+- Disposable Git fixtures checked sparse worktrees, initialized nested submodules, ignored files, hidden changes, unusual filenames, and more than a megabyte of flagged paths. The live index kept its original flags and bytes.
+- A real fetch through a test shell exercised the host-side watcher. A simulated picker kept its input on refresh. A populated worktree opened on success, and a failed add opened the only diagnostic buffer.
+- A combined batch fixture exercised overlapping reservations, both move destinations before the first scan, a direct write caught before whole-project deletion, and a save from an indirect buffer blocked during worktree removal.
+- The installed TRAMP handler passed both launch modes with a local-shell fixture. Integrated GUI interaction and live SSH or Ghostel behavior remain unverified.
 
 ## Execution history
 
-Current classification is `planned`. Phase 1 and Phase 2 are pending. No implementation or validation commits exist. The checks above exercised draft definitions against revision `a8be26f`.
+Current classification is `planned`. Phase 1 and Phase 2 are pending. No implementation commits exist. The checks above validate draft definitions against the `a8be26f` source baseline. The documentation commit records the revised proposal.
