@@ -19,6 +19,18 @@
 - Update repository callers, tests, documentation, and examples with incompatible changes. Do not add compatibility shims, deprecated aliases, or migrations unless requested.
 - Change external contracts, user-owned data formats, or production deployment contracts only when the task includes them.
 
+## Plans
+
+- Store plans at `dev/plans/<area>/<status>/NN-<plan-name>.md`, for example `dev/plans/emacs/planned/19-emacs-simplification-and-by-entity.md`. Choose the area by the configuration being changed, using existing areas such as `emacs`, `nvim`, and `setup`.
+- Use one execution-order numbering sequence per area across all statuses, with at least two digits. Replace any existing numeric prefix instead of stacking prefixes. Keep a plan's number when its status changes, and assign new plans the next unused number in that area.
+- Use these status folders:
+  - `planned`: implementation has not started.
+  - `partial`: implementation has started but required implementation remains.
+  - `done`: implementation is finished. Preserve any outstanding verification caveats.
+  - `archive`: the plan or its implementation has been superseded or retired.
+- Maintain an execution-history section in each plan with its current classification and links to the implementation and validation commit SHAs. Distinguish documentation-only verification records from implementation commits. Explicitly state when there are no implementation commits, and explain archived plans' supersession or retirement.
+- Update affected cross-references when moving plans. Preserve historical outcomes and recorded filenames, adding current-path annotations where needed.
+
 ## Python Design Rules
 
 - Do not use leading underscores for repository-owned variables, fields, properties, methods, functions, classes, constants, or other declarations. Use public names directly instead of private backing fields with redundant properties. Python-required double-underscore hooks and private attributes required by third-party APIs are the only exceptions.

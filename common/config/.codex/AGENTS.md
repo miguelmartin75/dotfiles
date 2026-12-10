@@ -6,6 +6,7 @@
 - Do not add backwards-compatibility support unless requested. Preserve behavior outside the requested change.
 - Do not create a pull request or merge request without authorization. Prefer making the required changes locally.
 - Always export symbols publicly.
+- Use `glab` CLI for github MRs, `gh` CLI for github PRs.
 
 ## Collaboration
 
@@ -78,8 +79,9 @@ Match the length, structure, and explanation to the task, audience, and complexi
 
 - Preserve the existing author's direct, informal voice. Correct grammar and
   clarity without rewriting it into generic documentation prose.
-- Use simple, precise language. Reuse established terminology instead of inventing new jargon. Write for programmers without over-explaining basic concepts. Define unfamiliar or project-specific terms when first used.
-  Apply selected ASD-STE100 Simplified Technical English principles to technical prose. Prefer short sentences and active voice. Use the same term for the same concept. When writing step-by-step instructions, give one action per sentence. Preserve exact code identifiers and command names.
+- Write plainly and precisely for programmers. Assume familiarity with basic concepts.
+- Use established terms consistently. Define unfamiliar or project-specific terms on first use. Preserve exact code identifiers and command names.
+- Apply selected ASD-STE100 principles to technical prose. Prefer short sentences and active voice. In step-by-step instructions, give one action per sentence.
 - When enumerating distinct items, put each item on its own line in a Markdown list. Use bullets when the items can appear in any order. Use a numbered list when sequence or rank matters. For lists longer than five items, group related items when possible.
 - Group material by what makes the result easiest to understand, not by the order in which the work was done.
 - Repeat information only to record scope or assumptions, resolve ambiguity, or make the artifact self-contained.
