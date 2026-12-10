@@ -122,10 +122,12 @@ Notes are shared across the project's locations. File and Git commands use
 the selected machine's checkout. Use Embark's `u` action on a project row
 to detach a saved location and retain its files.
 
-To create a worktree later, use `SPC W c`. Leave the project shell at an empty
-prompt while the command runs. Repositories with a remote fetch in that shell.
-For the first worktree, you can check out an existing branch or create a new
-one. Use `SPC q d` to stop a zmx session.
+Use `SPC W c` to create a worktree from stored branch refs. Press `C-c C-r`
+in the branch picker to fetch in the project shell and reopen the picker
+with your input intact. Leave an existing project shell at an empty prompt
+before fetching. When Git finishes creating the checkout, Emacs opens it if
+the invoking project view is still current. Use `Cmd+j` for a shell in that
+checkout and `SPC q d` to stop a zmx session.
 
 Use `SPC f y` to copy the visiting file's full path or the file at point in
 Dired. Dired also supports `C-c w`. Use `SPC b y` to copy the buffer name,
