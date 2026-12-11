@@ -192,8 +192,7 @@
         tramp-verbose 2)
 
   (add-to-list 'tramp-connection-properties
-    (list (regexp-quote "/sshx:aws-login1:")
-          "remote-shell" "/bin/bash"))
+    '("^/sshx:" "remote-shell" "/bin/bash"))
 
   (connection-local-set-profile-variables
    'remote-direct-async-process
