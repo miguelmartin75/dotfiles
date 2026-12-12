@@ -734,7 +734,7 @@
 
 (use-package project
   :config
-  (setopt project-mode-line t)
+  (setopt project-mode-line 'non-remote)
   (add-hook 'project-find-functions #'project/find-container))
 
 (defvar embark-around-action-hooks)
@@ -1597,7 +1597,10 @@ With NO-UPDATE, defer tab changes until the caller completes its operation."
                (default (format "%s~/projects/%s/%s/" (or prefix "") (car paths) (cadr paths)))
                (prompt (format "Project directory on %s: " machine))
                (path (if prefix
-                         (completion/call-with-native #'read-directory-name prompt default)
+                         ;; Input can interrupt an eager TRAMP check while its reply is in flight.
+                         (let ((completion-eager-display nil)
+                               (completion-eager-update nil))
+                           (completion/call-with-native #'read-directory-name prompt default))
                        (read-directory-name prompt default))))
           (unless (equal prefix (file-remote-p path))
             (user-error "Select a project directory on %s" machine))
@@ -1669,13 +1672,15 @@ With PRESERVE, visit the source file's counterpart and numeric position."
     (project/context/set container target location)))
 
 (defun project/probe-location (path)
-  "Classify PATH as managed, checkout, or missing (including interrupted setup)."
-  (let* ((remote-file-name-inhibit-cache t)
-         (default-directory (concat (file-remote-p path) "/"))
-         ;; TRAMP file predicates can return nil for both denied and missing paths.
-         (status (process-file
-                  "sh" nil nil nil "-c"
-                  "node=$1
+  "Return (KIND STATUS CLAIM) for PATH.
+KIND is managed, checkout, or missing.  For interrupted setup, STATUS
+is a string and CLAIM is ordinary, linked, or nil."
+  (with-temp-buffer
+    (let* ((default-directory (concat (file-remote-p path) "/"))
+           ;; TRAMP file predicates can return nil for both denied and missing paths.
+           (result (process-file
+                    "sh" nil t nil "-c"
+                    "node=$1
 while ! [ -e \"$node\" ] && ! [ -L \"$node\" ]; do
     node=${node%/*}
     node=${node:-/}
@@ -1683,27 +1688,63 @@ done
 [ -d \"$node\" ] || exit 10
 [ -x \"$node\" ] || exit 11
 [ \"$node\" = \"$1\" ] || exit 12
-[ -r \"$node\" ] || exit 11"
-                  "sh" (file-local-name (directory-file-name path)))))
-    (pcase status
-      (12 'missing)
-      (10 (user-error "Project path is occupied by a non-directory: %s" path))
-      (11 (user-error "Permission denied accessing project directory: %s" path))
-      (0
-       (let ((bare (project/path/entry-exists-p (expand-file-name ".bare" path)))
-             (checkout (project/path/entry-exists-p (expand-file-name ".git" path))))
-         (cond
-          ((and bare (not checkout) (not (file-symlink-p (directory-file-name path)))) 'managed)
-          ((and checkout (not bare)) 'checkout)
-          ((and (not bare) (not checkout)
-                (not (file-symlink-p (directory-file-name path)))
-                (let ((setup (expand-file-name ".project-setup" path)))
-                  (and (file-directory-p setup) (not (file-symlink-p setup))
-                       (equal (directory-files path nil directory-files-no-dot-files-regexp)
-                              '(".project-setup")))))
-           'missing)
-          (t (user-error "Project path is occupied without a usable repository: %s" path)))))
-      (_ (user-error "Could not inspect %s on the selected machine (status %s)" path status)))))
+[ -r \"$node\" ] || exit 11
+
+base=${node%/}
+bare=$base/.bare
+git=$base/.git
+setup=$base/.project-setup
+
+if [ -e \"$bare\" ] || [ -L \"$bare\" ]; then
+    if [ -e \"$git\" ] || [ -L \"$git\" ] || [ -L \"$node\" ]; then
+        exit 15
+    fi
+    exit 13
+fi
+if [ -e \"$git\" ] || [ -L \"$git\" ]; then
+    exit 14
+fi
+
+[ ! -L \"$node\" ] && [ -d \"$setup\" ] && [ ! -L \"$setup\" ] || exit 15
+other=$(find \"$base/.\" ! -name . -prune ! -name .project-setup -print) || exit 17
+[ -z \"$other\" ] || exit 15
+
+claim=$setup/prepare.claim
+if [ -d \"$claim\" ]; then
+    if [ -L \"$claim\" ]; then
+        printf 'linked\\n'
+    else
+        printf 'ordinary\\n'
+    fi
+else
+    printf 'none\\n'
+fi
+
+status=$setup/status
+if [ -f \"$status\" ] && [ ! -L \"$status\" ] &&
+   value=$(head -c 64 2>/dev/null < \"$status\"); then
+    printf '%s\\n' \"$value\"
+else
+    printf 'pending\\n'
+fi
+exit 16"
+                    "sh" (file-local-name (directory-file-name path)))))
+      (pcase result
+        (10 (user-error "Project path is occupied by a non-directory: %s" path))
+        (11 (user-error "Permission denied accessing project directory: %s" path))
+        (12 '(missing nil nil))
+        (13 '(managed nil nil))
+        (14 '(checkout nil nil))
+        (15 (user-error "Project path is occupied without a usable repository: %s" path))
+        (16
+         (goto-char (point-min))
+         (let ((claim (pcase (buffer-substring-no-properties (point) (line-end-position))
+                        ("ordinary" 'ordinary)
+                        ("linked" 'linked)
+                        ("none" nil))))
+           (forward-line 1)
+           (list 'missing (string-trim (buffer-substring-no-properties (point) (point-max))) claim)))
+        (_ (user-error "Could not inspect %s on the selected machine (status %s)" path result))))))
 
 (defun project/local-origin (container)
   "Return the raw local Git origin for CONTAINER, if configured."
@@ -1773,9 +1814,9 @@ of a freshly prepared repository without choosing a worktree."
          (location (project/read-location container))
          (machine (car location))
          (path (nth 2 location)))
-    (let ((kind (project/probe-location path)))
+    (cl-destructuring-bind (kind status claim) (project/probe-location path)
       (if (eq kind 'missing)
-          (project/setup/open-location container machine path new-tab)
+          (project/setup/open-location container machine path new-tab status claim)
         (project/save-and-open-location container (list machine (symbol-name kind) path) new-tab)
         (tab/set-current-property 'project/open-request (gensym))))))
 
@@ -2292,63 +2333,73 @@ PARSE turns Git output into completion rows. REFRESH reopens the same prompt."
                  (setq busy nil))))))
     (setf (alist-get key project/setup/pending nil nil #'equal) timer)))
 
-(defun project/setup/open-location (container machine path new-tab)
-  "Prepare CONTAINER at PATH on MACHINE in its persistent project shell."
+(defun project/setup/open-location (container machine path new-tab status claim)
+  "Prepare CONTAINER at PATH on MACHINE in its persistent project shell.
+STATUS and CLAIM come from the initial inspection of PATH."
   (require 'term-sessions-frontends)
   (let* ((location (list machine "managed" path))
          (key (if (equal path container) container (cons container path)))
          (entry (term/zmx/project-shell-entry container (and (consp key) location)))
-         (setup (expand-file-name ".project-setup" path))
-         (claim (expand-file-name "prepare.claim" setup))
          (origin (selected-window))
          (tab (tab/identity (assq 'current-tab (tab-bar-tabs))))
          (remote-file-name-inhibit-cache t)
-         (status (project/setup/status path))
-         (running (and status (term/zmx/running-project-shell entry)))
-         (preparing (and running
-                         (or (equal status "preparing")
-                             (and (equal status "pending")
-                                  (or (file-directory-p claim)
-                                      (assoc key project/setup/pending))))))
-         bash url arguments)
+         (active (or (equal status "preparing")
+                     (and (equal status "pending")
+                          (or claim (assoc key project/setup/pending)))))
+         (running (when (or active (eq claim 'ordinary))
+                    (term/zmx/running-project-shell entry)))
+         (preparing (and active running))
+         bash url)
     (unless preparing
       (setq url (read-string (format "Git URL for %s (leave blank for an empty repository): " path)
                              (project/local-origin container)))
-      (unless (eq 'missing (project/probe-location path))
-        (user-error "Repository appeared at %s. Use SPC p o to open it" path))
-      (unless (file-directory-p path)
-        (make-directory (file-name-directory (directory-file-name path)) t)
-        (make-directory path))
-      (unless (project/path/entry-exists-p setup)
-        (with-file-modes #o700 (make-directory setup)))
-      (unless (and (file-directory-p setup) (not (file-symlink-p setup)))
-        (user-error "Expected an ordinary setup directory at %s" setup))
-      (unless status
-        (setq running (term/zmx/running-project-shell entry)))
-      (when (and (not running) (file-directory-p claim) (not (file-symlink-p claim)))
-        (delete-directory claim))
-      (let ((default-directory path))
-        (setq bash (or (executable-find "bash" t)
-                       (user-error "Bash is required for project setup at %s" path))))
-      (unless running
-        (setq arguments (term/zmx/project-setup-command (file-local-name bash) path url t))))
+      (setq bash
+            (with-temp-buffer
+              (let* ((default-directory (concat (file-remote-p path) "/"))
+                     (action (cond ((null status) "create")
+                                   ((and (eq claim 'ordinary) (not running)) "unclaim")
+                                   (t "reuse")))
+                     (mode (default-file-modes))
+                     (result (process-file
+                              "sh" nil '(t t) nil "-c"
+                              "path=$1
+setup=$path/.project-setup
+
+case $2 in
+    create)
+        parent=${path%/*}
+        (umask \"$4\"; mkdir -p \"${parent:-/}\") &&
+            mkdir -m \"$3\" \"$path\" &&
+            mkdir -m 700 \"$setup\" || exit 20
+        ;;
+    unclaim)
+        rmdir \"$setup/prepare.claim\" || exit 21
+        ;;
+esac
+
+cd \"$path\" || exit 22
+PATH=\"$PATH:$path\" command -v bash || exit 23"
+                              "sh" (file-local-name (directory-file-name path)) action
+                              (format "%o" mode) (format "%03o" (logand #o777 (lognot mode))))))
+                (pcase result
+                  (0 (string-trim-right (buffer-string)))
+                  (23 (user-error "Bash is required for project setup at %s" path))
+                  (_ (user-error "Could not prepare %s (status %s): %s"
+                                 path result (string-trim (buffer-string)))))))))
     (let ((display-buffer-overriding-action window/right-split-action))
       (term-sessions-open-with-frontend
        (plist-put (or running (copy-sequence entry)) :cwd (file-local-name path))
-       (when (and arguments (not running))
-         (project/setup/write-status path "pending")
-         (combine-and-quote-strings arguments))
-       'ghostel t))
+       nil 'ghostel t))
     (let ((terminal (current-buffer)))
       (unless (and (derived-mode-p 'ghostel-mode)
                    (process-live-p (get-buffer-process terminal)))
         (user-error "Could not open the project's Ghostel shell"))
       (setf (alist-get key term/zmx/directory-targets nil nil #'equal)
             (plist-put entry :buffer terminal))
-      (when (and bash running)
-        (setq arguments (term/zmx/project-setup-command (file-local-name bash) path url nil))
-        (project/setup/write-status path "pending")
-        (project/setup/send terminal arguments (file-local-name path)))
+      (when bash
+        (let ((arguments (term/zmx/project-setup-command (file-local-name bash) path url nil)))
+          (project/setup/write-status path "pending")
+          (project/setup/send terminal arguments (file-local-name path))))
       (tab/set-current-property 'project/open-request (gensym))
       (project/setup/watch-location container location new-tab entry terminal origin tab key))))
 
