@@ -323,6 +323,7 @@ local servers = {
     "ty",
     "ruff",
     "ols",
+    "gopls",
 }
 
 vim.lsp.config("*", { capabilities = vim.lsp.protocol.make_client_capabilities() })
@@ -546,7 +547,8 @@ end, { desc = "Complete with LSP" })
 
 vim.g.completion_auto_popup = true
 
-vim.api.nvim_create_autocmd("InsertCharPre", {
+-- detects changes in insert mode (I) and when completion popup menu is up (P)
+vim.api.nvim_create_autocmd({"TextChangedI", "TextChangedP"}, {
     group = vim.api.nvim_create_augroup("CompletionAutoPopup", { clear = true }),
     callback = function()
         if vim.g.completion_auto_popup then
