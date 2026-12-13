@@ -131,6 +131,8 @@ else
     export "EDITOR=nvim"
 fi
 
+export PATH="$PATH:$(go env GOPATH)/bin"
+
 autoload -U edit-command-line
 zle -N edit-command-line
 bindkey '^X^e' edit-command-line
