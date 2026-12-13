@@ -323,10 +323,19 @@ local servers = {
     "ty",
     "ruff",
     "ols",
-    "gopls",
+    "gopls"
 }
 
+vim.diagnostic.config({
+    signs = true,
+    underline = true,
+    virtual_text = { prefix = "●", source = "if_many", spacing = 2 },
+    severity_sort = true,
+})
+
 vim.lsp.config("*", { capabilities = vim.lsp.protocol.make_client_capabilities() })
+vim.lsp.enable(servers)
+
 vim.lsp.config("lua_ls", {
     settings = {
         Lua = {
@@ -341,14 +350,19 @@ vim.lsp.config("lua_ls", {
         },
     },
 })
-vim.lsp.enable(servers)
 
-vim.diagnostic.config({
-    signs = true,
-    underline = true,
-    virtual_text = { prefix = "●", source = "if_many", spacing = 2 },
-    severity_sort = true,
-})
+vim.lsp.config['go_css_lsp'] = {
+    cmd = { 'go-css-lsp' },
+    filetypes = { 'css' },
+    root_markers = { 'package.json', '.git' },
+    settings = {
+        formatMode = 'expanded', -- 'expanded' | 'compact' | 'preserve' | 'detect'
+        printWidth = 80,
+        experimentalFeatures = 'warning', -- 'ignore' | 'warning' | 'error'
+        deprecatedFeatures = 'warning', -- 'ignore' | 'warning' | 'error'
+    },
+}
+vim.lsp.enable('go_css_lsp')
 
 require("nvim-treesitter").setup()
 
