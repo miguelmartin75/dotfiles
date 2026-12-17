@@ -132,6 +132,7 @@ else
 fi
 
 export PATH="$PATH:$(go env GOPATH)/bin"
+export PATH="$PATH:$HOME/.bun/bin"
 
 autoload -U edit-command-line
 zle -N edit-command-line
