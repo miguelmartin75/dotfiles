@@ -376,7 +376,7 @@ vim.lsp.config['go_css_lsp'] = {
         deprecatedFeatures = 'warning', -- 'ignore' | 'warning' | 'error'
     },
 }
-vim.lsp.enable('go_css_lsp')
+vim.lsp.enable('css_lsp')
 
 require("nvim-treesitter").setup()
 
