@@ -579,7 +579,7 @@ vim.g.completion_auto_popup = true
 vim.api.nvim_create_autocmd({"TextChangedI", "TextChangedP"}, {
     group = vim.api.nvim_create_augroup("CompletionAutoPopup", { clear = true }),
     callback = function()
-        if vim.g.completion_auto_popup then
+        if vim.g.completion_auto_popup and vim.fn.complete_info({ "selected" }).selected == -1 then
             vim.lsp.completion.get()
         end
     end,
