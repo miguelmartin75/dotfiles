@@ -592,6 +592,10 @@ end, { desc = "Toggle completion auto-popup" })
 
 vim.keymap.set("i", "<Tab>", function()
     if vim.fn.pumvisible() == 1 then
+        if vim.fn.complete_info({ "selected" }).selected == -1 then
+            return "<Tab>"
+        end
+
         return "<C-n>"
     elseif vim.snippet.active({ direction = 1 }) then
         return "<Cmd>lua vim.snippet.jump(1)<CR>"
